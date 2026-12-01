@@ -1,0 +1,27 @@
+# PL-SEC-001 — Security Acceptance Matrix
+
+**Assessment:** Internal adversarial review only; independent security review **NOT COMPLETED**.
+Statuses distinguish a design statement from implementation evidence. No row below is accepted for production pairing.
+
+| Security property | Design requirement | Implementation location / present evidence | Missing evidence | Acceptance status |
+|---|---|---|---|---|
+| Device identity | DeviceId must be derived from the exact verified SPKI; trusted identity cannot be silently replaced. | Formula in `identity-and-pairing.md`; `DeviceId` is a fixed 32-byte value in core; PL-IMP-003 Windows signer proves public-key export and local sign/verify. | Production SPKI derivation, cert profile/parser, replacement/clone behavior, rotation and real Android provider tests. | **Not demonstrated** — PLSEC-007/009. |
+| Peer authentication | Both intended DeviceIds prove possession and match QR pin or current local trust. | `IdentityProofVerifier` port describes intended responsibilities; test verifier rejects all proofs. | TLS configuration, client-auth requirement, cert verifier, app signature verification and successful handshake. | **Not implemented** — PLSEC-002. |
+| Freshness | Fresh nonces/exporter/pair ID and expiry prevent old authentication replay. | Schema has 32-byte hello nonces and 16-byte pairing ID; docs specify active monotonic attempt. | Runtime generation/validation, clock skew bounds, replay cache/state tests, resumed-session behavior. | **Proposed only** — PLSEC-002/006. |
+| Transcript integrity | One exact role-symmetric canonical byte sequence binds both identities, nonces, pair ID, selected profile/limits and channel binding. | Prose list in `identity-and-pairing.md`; deterministic protobuf/frame infrastructure is separate. | Byte schema, digest preimage, field normalization, vectors, cross-language mutation tests. | **Not accepted** — blocking PLSEC-001. |
+| Channel binding | Correct RFC 9266 exporter from the exact connection is included in signed context and used once. | RFC 9266 inputs are documented; `rustls-cng` signing POC did not test TLS/exporter. | Rustls exporter integration, peer-side equality, resumed-session and wrong-connection tests. | **Not demonstrated** — PLSEC-002. |
+| Key protection | Private key bytes stay out of app APIs; provider assurance is reported accurately; no silent fallback. | Windows Microsoft Software KSP POC created/reopened/signed and probed policy; Android app/test source compiled. | Windows provider behavior on supported floors, Android device/API 29–30 and hardware assurance, invalidation/restore/clone behavior, independent platform review. | **Partial feasibility only** — no production guarantee. |
+| SAS verification | Both users compare the same peer identity and transcript-derived value; attempts are bounded. | 20-bit B32 comparison and two-sided approval are documented. | Exact computation vectors, complete UX, aggregate retry/cooldown policy, independent usability review. | **Not demonstrated** — PLSEC-005. |
+| Trust persistence | One-sided/partial commits never become usable trust; crash and retry recover safely. | SQLite tables and local transaction guidance are proposed; domain pairing has no success/trust transition. | Distributed commit/reconciliation, pending/in-doubt state, durable messages and crash/fault-injection evidence. | **Not implemented** — blocking PLSEC-003. |
+| Authorization | Each sensitive operation checks a current scoped local grant; trust/capability alone is insufficient. | Architecture and `FeatureAuthorizer` port state this principle; engine has no trust/grant implementation. | Default-deny rules, per-operation grant schema/UX, enforcement points, queued/active revocation tests. | **Not implemented** — blocking PLSEC-004. |
+| Revocation | Local revoke closes sessions and prevents local admission; stale state cannot silently restore trust. | Proposed in identity/session/storage docs. | Durable implementation, ticket invalidation, offline-peer semantics, rollback/tamper protection and tests. | **Proposed only** — PLSEC-002/008. |
+| Protocol robustness | Malformed input rejects before unsafe allocation or side effect; resource limits apply to all parsers. | Rust protocol tests framing/version/message ID/body/chunk cap; max frame 1 MiB. | Auth/CBOR/cert parser, numeric QR/cert limits, handshake quotas, parser fuzzing and protocol message validation. | **Partial foundation only** — PLSEC-006. |
+| Failure handling | Authentication/persistence/permission failures close or remain pending; no insecure fallback. | Typed domain error categories; pairing attempt can cancel/expire/fail; no production auth. | End-to-end error mapping, interruption recovery, pending trust admission and fallback tests. | **Partial types only** — PLSEC-003. |
+
+## Evidence notes
+
+- The workspace test “test_only_transport_and_rejecting_verifier_never_create_trust_or_session” demonstrates a rejecting test double, not a successful verifier.
+- Existing CI passing on the PL-IMP-003 baseline validates formatting, Rust code, docs/protocol generation and dependency audit. It does not validate this custom security protocol.
+- The PL-IMP-003 Android instrumentation test source compiled but did not execute on an Android device; hardware-backed status is not established.
+- The Windows POC selected Software KSP; it does not support a TPM assurance claim.
+- Independent approval and owner acceptance remain open regardless of future test results.

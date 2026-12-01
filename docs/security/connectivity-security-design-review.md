@@ -1,6 +1,6 @@
 # Connectivity security design review package
 
-**Status:** PL-IMP-002 engineering proposal. **Independent security review: pending.**
+**Status:** PL-IMP-002 engineering proposal. **Independent security review: pending.** PL-SEC-001 has added an internal adversarial assessment; it does not satisfy independent review or change this gate.
 **Implementation status:** Documentation only. No TLS, identity signing, pairing, trust persistence or production key storage is implemented.
 
 ## Decision summary
@@ -8,6 +8,8 @@
 Use the existing P-256 ECDSA identity and TLS 1.3 proposal with an explicit pairing transcript and two-sided human comparison. Resolve the bootstrap conflict as follows: a QR carries public identity and one short-lived pairing identifier, optionally with untrusted direct endpoint hints; it carries no ephemeral key or bearer secret. TLS 1.3 performs fresh ephemeral key exchange. Resolve the key-storage conflict by preferring OS signing operations that keep private key bytes out of the PeerLink process. Hardware backing is reported separately from API-level non-exportability. Do not fall back silently to decrypting PKCS#8 into process memory.
 
 This is a coherent design recommendation, not proof that the cryptographic composition is safe. The independent reviewer must examine the complete protocol, provider behavior and code before production pairing or authenticated session implementation.
+
+See the [PL-SEC-001 internal review](PL-SEC-001-independent-security-review.md), [findings register](PL-SEC-001-findings-register.md), [state model](PL-SEC-001-protocol-state-model.md), [acceptance matrix](PL-SEC-001-security-acceptance-matrix.md), [owner decisions](PL-SEC-001-owner-decisions.md) and [completion report](PL-SEC-001-completion-report.md). Those records preserve this proposal and explicitly mark independent review incomplete.
 
 ## Bootstrap payload and pairing flow
 
