@@ -29,3 +29,8 @@ Package native ABI libraries for supported architectures, sign release bundles a
 Android 10 provides TLS 1.3 and scoped storage, but OEM security-update support varies; the minimum API is compatibility floor, not a promise that each device receives current patches. Background execution and clipboard access are constrained by Android. A transfer may pause when the app is suspended and resume after process restart only after state and SAF URI grants are revalidated. Targeting Android 17/API 37 introduces local-network access permission requirements; document the permission rationale and denied behavior for that target.
 
 References: [Android 10 features](https://developer.android.com/about/versions/10/highlights), [Android NSD guide](https://developer.android.com/develop/connectivity/wifi/use-nsd), [local-network permission](https://developer.android.com/privacy-and-security/local-network-permission), [Android Keystore](https://developer.android.com/privacy-and-security/keystore).
+# PL-IMP-004 discovery proof status
+
+The Android PoC now contains `LocalDiscoveryAdapter.kt`, a native `NsdManager` register/browse/resolve/loss adapter with bounded candidate tracking and explicit cleanup. It holds a Wi-Fi multicast lock only while its discovery window is active. The PoC manifest declares `INTERNET` and `CHANGE_WIFI_MULTICAST_STATE`.
+
+This source is not wired to a production Android app or Rust bridge, and no Android runtime LAN test has passed. Android 17 targeting requires a local-network permission or the system-mediated NSD picker path; revisit before raising target SDK. See [local discovery implementation](../connectivity/local-discovery-implementation.md) and the [validation matrix](../engineering/PL-IMP-004-validation-matrix.md).

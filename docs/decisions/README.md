@@ -33,6 +33,7 @@ Statuses below distinguish accepted documentation recommendations from deferred 
 | [027](ADR-027-build-release.md) | Build/release | Pinned toolchains, lock, multi-platform CI and signed artifacts; Proposed |
 | [028](ADR-028-cloud-boundary.md) | Optional cloud | Adapter boundary only, never core dependency; Proposed |
 | [029](ADR-029-future-transports.md) | Future transports | Capability-described adapters; no implied interchangeability; Proposed |
+| [030](ADR-030-pl-imp-004-network-dependencies.md) | PL-IMP-004 network dependencies | `mdns-sd` is optional desktop-harness only; Android uses native `NsdManager`; production Windows adapter stays Win32 DNS-SD |
 
 ## ADR status policy
 

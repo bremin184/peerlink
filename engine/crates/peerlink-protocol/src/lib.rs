@@ -156,6 +156,23 @@ pub fn validate_envelope(envelope: &generated::Envelope) -> Result<(), ProtocolE
             });
         }
     }
+    match envelope.body.as_ref() {
+        Some(generated::envelope::Body::ConnectivityProbe(probe))
+            if probe.probe_id.len() != 16 || envelope.message_id != probe.probe_id =>
+        {
+            return Err(ProtocolError::InvalidEnvelope(
+                "connectivity probe id must be 16 bytes and match message_id",
+            ));
+        }
+        Some(generated::envelope::Body::ConnectivityAck(ack))
+            if ack.probe_id.len() != 16 || envelope.correlation_id != ack.probe_id =>
+        {
+            return Err(ProtocolError::InvalidEnvelope(
+                "connectivity ack id must be 16 bytes and match correlation_id",
+            ));
+        }
+        _ => {}
+    }
     Ok(())
 }
 

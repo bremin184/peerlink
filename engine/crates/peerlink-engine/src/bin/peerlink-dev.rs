@@ -2,6 +2,11 @@ use peerlink_core::{
     CandidateId, ConnectionAttempt, ConnectionAttemptId, ConnectionId, DiscoveredCandidate,
     PairingAttempt,
 };
+use peerlink_engine::local_network::{
+    ConnectivityClient, NetworkConfig, TcpProbeServer, TransportEvent,
+};
+#[cfg(not(target_os = "android"))]
+use peerlink_engine::mdns_discovery::{Advertisement, Browser, CandidateEvent};
 use peerlink_engine::{EngineConfig, EngineEvent, PeerLinkEngine};
 use std::net::SocketAddr;
 use std::process::ExitCode;
@@ -43,6 +48,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             Ok(())
         }
         Some("domain-demo") => domain_demo(),
+        Some("host") => host_command(args.collect()),
+        Some("discover") => discover_command(args.collect()),
+        Some("connect") => connect_command(args.collect()),
         Some("help") | None => {
             print_help();
             Ok(())
@@ -139,6 +147,144 @@ fn print_help() {
          \x20 peerlink-dev inspect\n\
          \x20 peerlink-dev watch [milliseconds, max 60000]\n\
          \x20 peerlink-dev validate-config [command queue capacity]\n\
-         \x20 peerlink-dev domain-demo"
+         \x20 peerlink-dev domain-demo\n\
+         \x20 peerlink-dev host [instance-name] [port] [seconds, 1..3600]\n\
+         \x20 peerlink-dev discover [seconds, 1..60]\n\
+         \x20 peerlink-dev connect <literal-socket-address>"
     );
+}
+
+#[cfg(not(target_os = "android"))]
+fn host_command(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
+    let name = args
+        .first()
+        .map_or_else(|| format!("PeerLink-{}", std::process::id()), Clone::clone);
+    let port = parse_bounded_arg(args.get(1), 45_550_u16, 1, u16::MAX)?;
+    let seconds = parse_bounded_arg(args.get(2), 120_u64, 1, 3_600)?;
+    if args.len() > 3 {
+        return Err("host accepts at most an instance name, port and duration".into());
+    }
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()?;
+    let server = runtime.block_on(TcpProbeServer::bind(
+        SocketAddr::from(([0, 0, 0, 0], port)),
+        NetworkConfig::default(),
+    ))?;
+    let advertisement = Advertisement::start(&name, server.local_addr().port())?;
+    println!(
+        "listening on {}; advertised via local DNS-SD for {seconds}s",
+        server.local_addr()
+    );
+    println!("unauthenticated only; no identity, trust or application data");
+    let deadline = std::time::Instant::now() + Duration::from_secs(seconds);
+    while std::time::Instant::now() < deadline {
+        loop {
+            match server.try_recv_event() {
+                Ok(TransportEvent::Accepted { remote_addr }) => {
+                    println!("TCP connected from {remote_addr}; endpoint remains unauthenticated");
+                }
+                Ok(TransportEvent::ProbeCompleted { remote_addr }) => {
+                    println!("connectivity probe acknowledged for {remote_addr}");
+                }
+                Ok(TransportEvent::Closed { remote_addr }) => {
+                    println!("TCP connection closed: {remote_addr}")
+                }
+                Ok(TransportEvent::LimitReached { remote_addr }) => {
+                    println!("inbound limit reached; rejected {remote_addr}");
+                }
+                Ok(TransportEvent::Failed { remote_addr, error }) => {
+                    println!("connection from {remote_addr} ended: {error}");
+                }
+                Err(
+                    std::sync::mpsc::TryRecvError::Empty
+                    | std::sync::mpsc::TryRecvError::Disconnected,
+                ) => break,
+            }
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    runtime.block_on(server.shutdown())?;
+    advertisement.stop()?;
+    println!("listener stopped and service advertisement withdrawn");
+    Ok(())
+}
+
+#[cfg(target_os = "android")]
+fn host_command(_args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
+    Err("the Android app must use its NsdManager adapter; CLI DNS-SD is desktop-only".into())
+}
+
+#[cfg(not(target_os = "android"))]
+fn discover_command(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
+    let seconds = parse_bounded_arg(args.first(), 10_u64, 1, 60)?;
+    if args.len() > 1 {
+        return Err("discover accepts at most one duration".into());
+    }
+    let mut browser = Browser::start()?;
+    println!("discovering untrusted PeerLink candidates for {seconds}s");
+    let until = std::time::Instant::now() + Duration::from_secs(seconds);
+    while std::time::Instant::now() < until {
+        match browser.recv_timeout(Duration::from_millis(250))? {
+            Some(CandidateEvent::Discovered(candidate)) => println!(
+                "discovered: {} at {} (untrusted candidate)",
+                candidate.display_name, candidate.endpoint
+            ),
+            Some(CandidateEvent::Updated(candidate)) => println!(
+                "updated: {} at {} (untrusted candidate)",
+                candidate.display_name, candidate.endpoint
+            ),
+            Some(CandidateEvent::Unavailable { display_name }) => {
+                println!("unavailable: {display_name}");
+            }
+            Some(CandidateEvent::Expired { display_name }) => println!("expired: {display_name}"),
+            None => {}
+        }
+    }
+    browser.stop()?;
+    println!("discovery stopped");
+    Ok(())
+}
+
+#[cfg(target_os = "android")]
+fn discover_command(_args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
+    Err("the Android app must use its NsdManager adapter; CLI DNS-SD is desktop-only".into())
+}
+
+fn connect_command(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
+    if args.len() != 1 {
+        return Err("connect requires one literal address such as 192.168.1.12:45550".into());
+    }
+    let endpoint: SocketAddr = args[0].parse()?;
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()?;
+    let client = ConnectivityClient::new(NetworkConfig::default())?;
+    println!("connecting to {endpoint}; the endpoint remains untrusted");
+    let receipt = runtime.block_on(client.probe(endpoint))?;
+    println!(
+        "connectivity probe/ack succeeded in {:?}",
+        receipt.round_trip
+    );
+    println!("connection closed; no authentication, trust or session was created");
+    Ok(())
+}
+
+fn parse_bounded_arg<T>(
+    argument: Option<&String>,
+    default: T,
+    minimum: T,
+    maximum: T,
+) -> Result<T, Box<dyn std::error::Error>>
+where
+    T: Copy + Ord + std::str::FromStr + 'static,
+    <T as std::str::FromStr>::Err: std::error::Error + 'static,
+{
+    let value = argument.map_or(Ok(default), |value| value.parse::<T>())?;
+    if value < minimum || value > maximum {
+        return Err("argument is outside its allowed range".into());
+    }
+    Ok(value)
 }

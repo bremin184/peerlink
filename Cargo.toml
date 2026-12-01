@@ -22,8 +22,9 @@ publish = false
 [workspace.dependencies]
 peerlink-core = { path = "engine/crates/peerlink-core", version = "0.1.0" }
 peerlink-protocol = { path = "engine/crates/peerlink-protocol", version = "0.1.0" }
-tokio = { version = "~1.53.0", default-features = false, features = ["rt", "rt-multi-thread", "sync", "time"] }
+tokio = { version = "~1.53.0", default-features = false, features = ["io-util", "macros", "net", "rt", "rt-multi-thread", "sync", "time"] }
 prost = { version = "=0.14.6", features = ["derive"] }
+getrandom = "=0.3.4"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

@@ -89,3 +89,7 @@ TLS protects the transport; authenticated identity proof binds peer key, handsha
 ## Related
 
 [Transport](transport-architecture.md), [sessions](session-management.md), [identity](identity-and-pairing.md), [ADR-10–14](../decisions/README.md).
+
+## PL-IMP-004 connectivity-only messages
+
+The canonical schema adds `ConnectivityProbe` and `ConnectivityAck` for local-network validation. A probe ID is exactly 16 random bytes, matches the request envelope message ID and is echoed in the acknowledgement body and correlation ID. The harness accepts no other message type on this path and closes after one exchange. These messages carry no application content and do not authenticate the sender or establish a session. See [unauthenticated transport](unauthenticated-transport.md) and the [PL-IMP-004 validation matrix](../engineering/PL-IMP-004-validation-matrix.md).

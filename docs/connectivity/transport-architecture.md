@@ -4,6 +4,8 @@
 
 Transport supplies a bidirectional ordered byte stream with bounded buffers, cancellation, deadlines and close/error reporting. It reports transport ID, local/remote endpoint metadata and network-impact class, but makes no identity/trust decision. Discovery and data transport are independent; mDNS may locate a TCP endpoint without carrying session data.
 
+PL-IMP-004 adds a development-only TCP probe server/client in `peerlink-engine::local_network`. It reuses the existing length-delimited Protobuf framing, admits only one bounded probe and matching acknowledgement, applies concurrency/deadline limits and closes the socket. It is not the `SecureByteStream` product port and does not claim TLS or peer authentication. See [unauthenticated transport](unauthenticated-transport.md) and [limits](network-resource-limits.md).
+
 Conceptual port: `connect(candidate, deadline, cancel) -> SecureByteStream`; listener exposes bounded incoming candidates. Session protocol performs framing, peer identity authentication and authorization above transport. TLS configuration belongs to the TCP adapter/session composition and must enforce TLS 1.3 minimum, reviewed cipher/profile defaults, no plaintext fallback, and binding to the persisted peer identity.
 
 ## Initial TCP

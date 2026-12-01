@@ -65,8 +65,15 @@ message Envelope {
     SnapshotRequest snapshot_request = 27;
     SnapshotResponse snapshot_response = 28;
     ProtocolError error = 29;
+    ConnectivityProbe connectivity_probe = 31;
+    ConnectivityAck connectivity_ack = 32;
   }
 }
+
+// PL-IMP-004 only: these messages prove basic framing/connectivity. They are unauthenticated,
+// carry no application data and MUST NOT be interpreted as identity, consent or trust.
+message ConnectivityProbe { bytes probe_id = 1; } // exactly 16 random bytes
+message ConnectivityAck { bytes probe_id = 1; }   // exact echo of the probe ID
 
 message ClientHello {
   uint32 min_major = 1;

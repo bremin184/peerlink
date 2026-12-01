@@ -2,7 +2,7 @@
 
 PeerLink is a local-first, offline-capable peer-to-peer productivity platform for Windows and Android. `docs/PEERLINK_PRODUCT_DEFINITION.md` is the product source of truth. Technical specifications are under `docs/`; start with `docs/README.md` when available or root `README.md`, then read the component's authoritative spec and related ADR before working.
 
-Current phase: PL-IMP-003 platform cryptography proof of concept. Scope is limited to isolated Windows CNG and Android Keystore feasibility samples plus a platform-neutral signing-provider interface. These are not production adapters. Do not add TLS handshakes, certificates, trust, pairing, SAS, sessions or successful authentication without a separately authorized task and the independent security review. The security profile remains a proposal. Current evidence and unresolved gates are in `docs/audits/PL-IMP-003-platform-cryptography-poc-report.md`; earlier evidence is in the PL-IMP-002 and PL-IMP-001 reports.
+Current phase: PL-IMP-004 local discovery and unauthenticated transport. Scope is limited to the bounded Rust TCP probe, desktop DNS-SD development harness, and Android `NsdManager` adapter proof. Production platform adapters and app integration remain incomplete. Do not add TLS handshakes, certificates, trust, pairing, SAS, sessions or successful authentication without a separately authorized task and completed independent security review. The security profile remains a proposal. Current evidence and unresolved gates are in `docs/audits/PL-IMP-004-implementation-report.md`; previous platform-key evidence is in the PL-IMP-003 report.
 
 ## Authority and architecture
 

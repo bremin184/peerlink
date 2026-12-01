@@ -13,3 +13,7 @@ Use DNS-SD/mDNS for best-effort candidate discovery and the QR/same-SAS fallback
 ## Consequences and validation
 
 Convenient LAN discovery but not guaranteed across guest Wi-Fi/VPN/firewalls. Test interface churn, spoofing, duplicate/expiry, permissions and disabled multicast. Related: discovery spec, ADR-013/019.
+
+## PL-IMP-004 implementation note
+
+The development CLI uses `mdns-sd` 0.22.0 as an optional safe-Rust DNS-SD harness adapter on non-Android targets, so developers can exercise real local advertisements without introducing unsafe Win32 FFI in the shared Rust crate. This does **not** replace the accepted Windows Win32 DNS-SD production adapter decision. The Android proof uses native `NsdManager`, but remains in the cryptography PoC and is not integrated with a production app/Rust bridge. Production adapters and live Windows/Android LAN validation remain open.

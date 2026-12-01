@@ -33,7 +33,7 @@ jobs:
         run: cargo +1.100.1 test --manifest-path poc/windows-cng/Cargo.toml --locked
 
   android-crypto-poc:
-    name: Android Keystore POC compile
+    name: Android PoC compile (Keystore and discovery)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

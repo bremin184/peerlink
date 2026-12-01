@@ -13,6 +13,13 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::mpsc as async_mpsc;
 
+/// Bounded TCP connectivity tests that never authenticate or trust the remote endpoint.
+pub mod local_network;
+
+/// Rust development-harness DNS-SD discovery adapter for supported desktop targets.
+#[cfg(all(feature = "dev-harness", not(target_os = "android")))]
+pub mod mdns_discovery;
+
 /// Upper limit for one event queue.
 pub const MAX_EVENT_QUEUE_CAPACITY: usize = 1024;
 

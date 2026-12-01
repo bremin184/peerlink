@@ -45,10 +45,25 @@ fn protocol_error_fixture() -> generated::Envelope {
     }
 }
 
+fn connectivity_probe_fixture() -> generated::Envelope {
+    generated::Envelope {
+        protocol_major: 1,
+        protocol_minor: 0,
+        message_id: (0u8..16).collect(),
+        correlation_id: Vec::new(),
+        body: Some(generated::envelope::Body::ConnectivityProbe(
+            generated::ConnectivityProbe {
+                probe_id: (0u8..16).collect(),
+            },
+        )),
+    }
+}
+
 fn fixture_envelope(name: &str) -> Option<generated::Envelope> {
     match name {
         "client_hello_v1_0" => Some(client_hello_fixture()),
         "protocol_error_v1_0" => Some(protocol_error_fixture()),
+        "connectivity_probe_v1_0" => Some(connectivity_probe_fixture()),
         _ => None,
     }
 }
@@ -83,6 +98,7 @@ fn golden_serialization_and_deserialization_match_interop_fixtures() {
         let actual_type = match envelope.body.as_ref() {
             Some(generated::envelope::Body::ClientHello(_)) => "ClientHello",
             Some(generated::envelope::Body::Error(_)) => "ProtocolError",
+            Some(generated::envelope::Body::ConnectivityProbe(_)) => "ConnectivityProbe",
             _ => panic!("unexpected body for fixture {name}"),
         };
         assert_eq!(actual_type, message_type, "fixture type: {name}");
@@ -98,7 +114,7 @@ fn golden_serialization_and_deserialization_match_interop_fixtures() {
         records += 1;
     }
     assert!(
-        records >= 2,
+        records >= 3,
         "fixture set must cover representative message types"
     );
 }

@@ -7,12 +7,16 @@ publish.workspace = true
 
 [features]
 default = []
-dev-harness = []
+dev-harness = ["dep:mdns-sd"]
 
 [dependencies]
 peerlink-core.workspace = true
 peerlink-protocol.workspace = true
 tokio.workspace = true
+getrandom.workspace = true
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+mdns-sd = { version = "=0.22.0", optional = true }
 
 [[bin]]
 name = "peerlink-dev"

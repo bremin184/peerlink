@@ -101,6 +101,10 @@ Follow the validation evidence and limits in the [PL-IMP-003 report](../audits/P
 
 **Checkpoint:** Explain why the shared Rust trait returns signatures and SPKI but never private bytes, and why Software KSP is not hardware-backed.
 
+## Stage 11: local network without trust
+
+Use `peerlink-dev host`, `peerlink-dev discover`, and `peerlink-dev connect <ip:port>` to inspect the PL-IMP-004 harness. The host sends one small versioned probe acknowledgement and exits after its selected duration. Discovery outputs only untrusted endpoints. Observe the separate `Accepted`, `ProbeCompleted`, `Failed`, `LimitReached` and `Closed` transport events. A successful probe is a reachability result, never a device identity or authenticated session. The Android `NsdManager` source is a platform proof and is not yet attached to this Rust harness.
+
 ## Common mistakes
 
 - Treating a discovery candidate or endpoint as identity or trust.
