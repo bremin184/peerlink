@@ -50,7 +50,7 @@ jobs:
 
       - name: Compile Android app and instrumentation tests
         working-directory: poc/android-keystore
-        run: ./gradlew --no-daemon :app:assembleDebug :app:compileDebugAndroidTestKotlin
+        run: bash ./gradlew --no-daemon :app:assembleDebug :app:compileDebugAndroidTestKotlin
 
   validate:
     name: Validate (${{ matrix.os }})
