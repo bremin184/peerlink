@@ -2,7 +2,7 @@
 
 ## Toolchain and reproducibility
 
-The Rust foundation pins Rust 1.100.1 in `rust-toolchain.toml`, declares MSRV 1.85, and commits `Cargo.lock`. Run `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings`, and `cargo test --workspace --all-features`. Protocol types are generated from the canonical `docs/connectivity/peerlink-v1.proto` during build using pinned lockfile versions of Prost and vendored protoc; do not check generated output into source control. Kotlin/Gradle/Android NDK and Windows SDK builds are not configured yet.
+The Rust foundation pins Rust 1.100.1 in `rust-toolchain.toml`, declares MSRV 1.85, and commits `Cargo.lock`. Run `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings`, and `cargo test --workspace --all-features`. Protocol types are generated from the canonical `docs/connectivity/peerlink-v1.proto` during build using pinned lockfile versions of Prost and vendored protoc; do not check generated output into source control. The isolated PL-IMP-003 Android POC pins Gradle 8.14.3, AGP 8.13.0, Kotlin 2.0.21, compile SDK 35 and min SDK 29; CI compiles its app and instrumentation sources, while device execution remains a manual/API-matrix gate. The isolated Windows CNG POC is checked with its manifest on Windows and is not part of the production workspace.
 
 ## Pipeline
 

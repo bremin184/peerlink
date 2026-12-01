@@ -1,6 +1,6 @@
 # ADR-016: Cryptographic identity and transport profile
 
-**Status:** Revised engineering proposal accepted for design validation; independent security review required before implementation. **Date:** 2026-12-01.
+**Status:** Revised engineering proposal accepted for design validation; PL-IMP-003 feasibility evidence recorded; independent security review required before implementation. **Date:** 2026-12-01.
 
 ## Context
 
@@ -15,3 +15,5 @@ The chosen components are standard algorithms/protocols, but their application c
 ## Consequences and validation
 
 Rustls provides custom `SigningKey`/`Signer` extension points for external private-key providers; its signing interface is synchronous, so CNG/Android Keystore latency and executor isolation need proof. Validate certificate parsing, SPKI-to-DeviceId derivation, mutual pinning, exporter/transcript composition, signature-format interoperability, provider export refusal, hardware assurance and security behavior on supported floors. Never disable certificate/identity validation for development. Security review and cross-platform protocol tests remain mandatory gates. Related ADR-014/015/017/022.
+
+PL-IMP-003 showed Windows Software KSP compatibility with the Rustls CNG signer, but did not test a TLS handshake or identity resolver. Android app compilation succeeded without an emulator/device run. Evidence and remaining gaps: [platform cryptography POC report](../audits/PL-IMP-003-platform-cryptography-poc-report.md).

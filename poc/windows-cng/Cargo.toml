@@ -1,0 +1,30 @@
+[package]
+name = "peerlink-windows-cng-poc"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+peerlink-crypto-provider = { path = "../../engine/crates/peerlink-crypto-provider" }
+ring = "=0.17.14"
+rustls = { version = "=0.23.46", default-features = false, features = ["std", "ring"] }
+rustls-cng = { version = "=0.7.1", default-features = false, features = ["ring"] }
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
+
+[lints.rust]
+unsafe_code = "allow"
+unused_must_use = "deny"
+
+[lints.clippy]
+all = "warn"
+unwrap_used = "warn"
+expect_used = "warn"
+
+[[bin]]
+name = "windows-cng-poc"
+path = "src/main.rs"
+
+[lib]
+path = "src/lib.rs"

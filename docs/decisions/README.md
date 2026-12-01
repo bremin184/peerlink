@@ -18,14 +18,14 @@ Statuses below distinguish accepted documentation recommendations from deferred 
 | [012](ADR-012-transport-abstraction.md) | Transport abstraction | Async ordered byte stream port, discovery separate; Proposed |
 | [013](ADR-013-initial-tcp.md) | Initial transport | TCP on existing IP networks; Proposed |
 | [014](ADR-014-tls.md) | TLS | TLS 1.3 via rustls/AWS-LC; identity pinning; accepted recommendation |
-| [015](ADR-015-device-identity.md) | Device identity | P-256 ECDSA, SPKI-derived DeviceId; accepted recommendation, platform proof required |
+| [015](ADR-015-device-identity.md) | Device identity | P-256 ECDSA, SPKI-derived DeviceId; accepted recommendation, feasibility proof recorded, production platform proof required |
 | [016](ADR-016-cryptographic-profile.md) | Cryptographic identity/transport | TLS 1.3, P-256, OS signing provider; recommended proposal, independent security/platform review gate |
 | [017](ADR-017-pairing-ake.md) | Pairing and channel confirmation | QR + exporter-bound transcript + two-sided SAS; recommended proposal, independent security review gate |
 | [018](ADR-018-local-discovery.md) | Discovery | Native Win32 DNS-SD and Android NsdManager; accepted recommendation |
 | [019](ADR-019-connection-orchestration.md) | Connection orchestration | Central candidate policy with security/non-disruption hard constraints; Proposed |
 | [020](ADR-020-session-architecture.md) | Session | Authenticated negotiated session separate from trust; Proposed |
 | [021](ADR-021-persistence.md) | Persistence | SQLite for non-secret metadata; accepted recommendation |
-| [022](ADR-022-secret-storage.md) | Secret storage | Prefer provider-backed non-exportable signing; no process-unwrapped key blob; recommended proposal, platform proof required |
+| [022](ADR-022-secret-storage.md) | Secret storage | Prefer provider-backed non-exportable signing; no process-unwrapped key blob; feasibility proof recorded, production platform/security proof required |
 | [023](ADR-023-feature-modules.md) | Feature architecture | Shared engine feature contracts; third-party execution deferred; Proposed |
 | [024](ADR-024-error-handling.md) | Error handling | Typed categories, bounded retry, explicit recovery; Proposed |
 | [025](ADR-025-observability.md) | Observability | Structured local diagnostics with strict redaction; Proposed |
@@ -36,4 +36,4 @@ Statuses below distinguish accepted documentation recommendations from deferred 
 
 ## ADR status policy
 
-ADR-016/017 specify standard components composed in a PeerLink-specific profile; independent security review remains mandatory before trusted pairing/session code. PL-IMP-002 recorded the proposal and open questions in the [connectivity architecture validation report](../audits/connectivity-architecture-validation-report.md); it did not implement cryptography. ADR-004/009/010 have Phase 1 implementation evidence; their remaining proof gates are recorded in each ADR and the [Phase 1 report](../audits/implementation-phase-1-report.md). ADR-006/015/018/021/022 are planning decisions that require ordinary platform/toolchain proofs before integration implementation. UI framework (ADR-005), Android toolchain versions and any third-party extension isolation remain deferred. ADR-023 must not introduce third-party executable modules before a separate isolation decision.
+ADR-016/017 specify standard components composed in a PeerLink-specific profile; independent security review remains mandatory before trusted pairing/session code. PL-IMP-002 recorded the proposal and open questions in the [connectivity architecture validation report](../audits/connectivity-architecture-validation-report.md); it did not implement cryptography. PL-IMP-003 supplies isolated CNG and Android Keystore feasibility evidence in the [platform cryptography POC report](../audits/PL-IMP-003-platform-cryptography-poc-report.md); it does not accept the profile or implement production identity/trust. ADR-004/009/010 have Phase 1 implementation evidence; their remaining proof gates are recorded in each ADR and the [Phase 1 report](../audits/implementation-phase-1-report.md). ADR-006/015/018/021/022 are planning decisions that require ordinary platform/toolchain proofs before integration implementation. UI framework (ADR-005), supported Android toolchain/device matrix and any third-party extension isolation remain deferred. ADR-023 must not introduce third-party executable modules before a separate isolation decision.

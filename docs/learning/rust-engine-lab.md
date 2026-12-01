@@ -1,6 +1,6 @@
 # Rust Engine Lab: Rust foundation and connectivity boundaries
 
-This guide follows the Rust code delivered in PL-IMP-001 and PL-IMP-002. It explains the foundation and testable connection boundaries, not a promise that production connectivity is implemented. Work through one stage at a time and use the checkpoints to check your understanding. The architecture/security proposals and their independent-review gates are in the [PL-IMP-002 report](../audits/connectivity-architecture-validation-report.md).
+This guide follows the Rust code delivered in PL-IMP-001/002 and the signing-provider boundary introduced in PL-IMP-003. It explains the foundation and testable boundaries, not a promise that production connectivity or identity security is implemented. Work through one stage at a time and use the checkpoints to check your understanding. The architecture/security proposals and their independent-review gates are in the [PL-IMP-002 report](../audits/connectivity-architecture-validation-report.md) and [PL-IMP-003 POC report](../audits/PL-IMP-003-platform-cryptography-poc-report.md).
 
 ## Before starting
 
@@ -92,6 +92,14 @@ cargo test --workspace --all-features
 The protocol build uses vendored `protoc`; in restricted Windows environments the executable may require Cargo to run outside the restricted sandbox. Use the approved workspace build route rather than copying generated files into source.
 
 Before adding discovery, key storage, pairing completion or a secure session, read the PL-IMP-002 report, security design review and security/pairing ADRs. The QR and key-storage conflicts now have documented recommendations, but those recommendations remain unimplemented and the custom protocol awaits independent review.
+
+## Stage 10: platform signing provider feasibility
+
+`peerlink-crypto-provider` defines only a portable contract: public SPKI, signing algorithm, reported assurance, exportability evidence and typed failures. The Windows CNG and Android Keystore samples live under `poc/`, outside the production engine. The Windows sample uses Microsoft Software KSP and Rustls' signer interface; the Android sample is Kotlin because Android Keystore owns the platform private-key handle. Neither is a production adapter.
+
+Follow the validation evidence and limits in the [PL-IMP-003 report](../audits/PL-IMP-003-platform-cryptography-poc-report.md). Android instrumentation source compiles, but API 29/30 devices and a live emulator were unavailable on the local host. No TLS handshake, pairing or security review was completed.
+
+**Checkpoint:** Explain why the shared Rust trait returns signatures and SPKI but never private bytes, and why Software KSP is not hardware-backed.
 
 ## Common mistakes
 

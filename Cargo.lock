@@ -150,6 +150,10 @@ name = "peerlink-core"
 version = "0.1.0"
 
 [[package]]
+name = "peerlink-crypto-provider"
+version = "0.1.0"
+
+[[package]]
 name = "peerlink-engine"
 version = "0.1.0"
 dependencies = [

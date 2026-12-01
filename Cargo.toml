@@ -1,11 +1,13 @@
 [workspace]
 members = [
     "engine/crates/peerlink-core",
+    "engine/crates/peerlink-crypto-provider",
     "engine/crates/peerlink-protocol",
     "engine/crates/peerlink-engine",
 ]
 default-members = [
     "engine/crates/peerlink-core",
+    "engine/crates/peerlink-crypto-provider",
     "engine/crates/peerlink-protocol",
     "engine/crates/peerlink-engine",
 ]

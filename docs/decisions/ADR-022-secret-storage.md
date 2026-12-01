@@ -1,6 +1,6 @@
 # ADR-022: Secret and key storage
 
-**Status:** Revised key-provider proposal; platform proof and independent security review required. **Date:** 2026-12-01.
+**Status:** Revised key-provider proposal; PL-IMP-003 feasibility evidence recorded; production platform proof and independent security review required. **Date:** 2026-12-01.
 
 ## Context and options
 
@@ -13,3 +13,5 @@ Use OS-backed non-exporting signing operations behind `IdentityKeyStore`: persis
 ## Consequences and validation
 
 Provider isolation reduces key-byte exposure but does not prevent a compromised application from requesting signatures. Software-backed keys share the OS boundary; hardware-backed status is not assumed. Backup/device reset/provider differences can require re-pairing. Test export refusal, signing behavior, provider level, deletion, locked-device policy, rotation and restore semantics on the supported device matrix. Related: identity spec, platform docs, ADR-015/016, [security review](../security/connectivity-security-design-review.md).
+
+PL-IMP-003 verified a Windows Software KSP export-policy setting and size-only private-export probe without copying private bytes, and compiled a Keystore sample that classifies API 31+ assurance separately from API 29–30 secure-hardware-unspecified. Device-level Android evidence remains open; see the [POC report](../audits/PL-IMP-003-platform-cryptography-poc-report.md).

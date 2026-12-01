@@ -1,6 +1,6 @@
 # ADR-015: Device identity representation
 
-**Status:** Accepted identity representation; revised key-provider proposal awaits platform proof and ADR-016 independent security review. **Date:** 2026-12-01.
+**Status:** Accepted identity representation; PL-IMP-003 feasibility evidence recorded; production integration and ADR-016 independent security review remain required. **Date:** 2026-12-01.
 
 ## Context and decision
 
@@ -11,3 +11,5 @@ Use OS-backed signing operations with private-key export disabled: Windows CNG p
 ## Consequences and validation
 
 Identity remains stable through network changes but key replacement needs continuity proof or fresh pairing. Validate canonical DER encoding, key/certificate agreement, SPKI hash vectors, signature interoperability, storage behavior and rotation/revocation. Related: identity spec, ADR-014/016/022.
+
+PL-IMP-003 demonstrated persisted Windows Software KSP signing through Rustls' signer interface and compiled an Android Keystore proof app. No complete TLS handshake, identity resolution, pairing, hardware-backed key claim, or Android device run was established; see the [POC report](../audits/PL-IMP-003-platform-cryptography-poc-report.md).

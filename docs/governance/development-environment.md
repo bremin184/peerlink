@@ -1,6 +1,6 @@
 # Development environment
 
-**Status:** Baseline updated for the Phase 1 Rust workspace. Product platform floors remain as previously approved; Android/Windows application builds are not yet configured.
+**Status:** Rust foundation remains pinned; PL-IMP-003 adds isolated Android and Windows cryptography proof projects, not product application builds.
 
 ## Environment support
 
@@ -8,7 +8,7 @@ Initial development hosts: Windows workstation for Windows application and Andro
 
 ## Toolchain policy
 
-The repository pins Rust 1.100.1 in `rust-toolchain.toml`, declares Rust 1.85 as its MSRV, and commits `Cargo.lock`. `rustfmt.toml` records formatting configuration. Protocol compilation uses Prost 0.14.6 and vendored protoc 3.3.0. Upgrade pinned tools and dependencies through reviewed changes and compatibility checks, not floating “latest” in CI. Record supported target triples and minimum OS per release. Kotlin/Gradle/Android Gradle Plugin, JDK, Android SDK/NDK, and Windows SDK are not pinned because those application build systems are not part of this phase.
+The repository pins Rust 1.100.1 in `rust-toolchain.toml`, declares Rust 1.85 as its MSRV, and commits `Cargo.lock`. `rustfmt.toml` records formatting configuration. Protocol compilation uses Prost 0.14.6 and vendored protoc 3.3.0. Upgrade pinned tools and dependencies through reviewed changes and compatibility checks, not floating “latest” in CI. Record supported target triples and minimum OS per release. The standalone Android cryptography POC pins Gradle 8.14.3, AGP 8.13.0, Kotlin 2.0.21, JDK 21, compile SDK 35 and min SDK 29. These POC pins are experimental validation inputs, not a product support commitment. Windows CNG POC uses the Rust workspace's pinned toolchain and a separately locked manifest.
 
 ## Setup sequence
 

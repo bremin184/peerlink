@@ -15,7 +15,7 @@
 | `governance/` | Repository/Git rules, Claude permissions, agent handoff, environment, CI/release governance, compatibility, data lifecycle and document authority |
 | `audits/` | Evidence-based documentation readiness audits and prioritized gap registers |
 
-Implementation status and scope: [PL-IMP-001 Phase 1 report](audits/implementation-phase-1-report.md), followed by the [PL-IMP-002 connectivity architecture validation report](audits/connectivity-architecture-validation-report.md). The [Rust Engine Lab](learning/rust-engine-lab.md) walks through the implemented foundation in small stages.
+Implementation status and scope: [PL-IMP-001 Phase 1 report](audits/implementation-phase-1-report.md), [PL-IMP-002 connectivity architecture validation report](audits/connectivity-architecture-validation-report.md), and [PL-IMP-003 platform cryptography proof of concept](audits/PL-IMP-003-platform-cryptography-poc-report.md). The [Rust Engine Lab](learning/rust-engine-lab.md) walks through the implemented foundation in small stages.
 
 Recommended baseline reads: `audits/documentation-readiness-audit.md`, then `engineering/architecture-validation-report.md` for historical architecture validation context.
 
