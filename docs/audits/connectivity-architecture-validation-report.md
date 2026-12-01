@@ -9,6 +9,8 @@
 
 At start, the active branch was `feat/rust-foundation-domain`; there were no commits and the Phase 1 files were untracked. The configured `origin` URL is `https://github.com/bremin184/peerlink.git`. Git transport returned no branch references with exit code 0, while the GitHub repository API returned HTTP 404 and the connected GitHub lookup reported “Repository not found.” These results do not establish whether the repository is private, unavailable to this account, or absent. Following the task's explicit rule, no push or other publication was attempted. No remote Actions run is claimed.
 
+After local validation, the combined Phase 1 foundation and PL-IMP-002 work was committed on the working branch as `a1b57c2af5d459ceda58cb628e160b7c376e889c` (`feat: validate connectivity protocol foundations`). This is a local commit only; it is not a separate Phase 1 baseline and has not been published.
+
 ## Classification of outcomes
 
 | Type | Outcome |
