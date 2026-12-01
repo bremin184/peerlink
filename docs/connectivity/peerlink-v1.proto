@@ -1,0 +1,242 @@
+syntax = "proto3";
+
+package peerlink.protocol.v1;
+
+option java_package = "com.peerlink.protocol.v1";
+option java_multiple_files = true;
+
+// PL-DOC-002 canonical v1 wire contract, refined by PL-IMP-002.
+// This file remains the single source; Rust bindings are generated from it at build time.
+// Kotlin bindings must later use the same file and pinned compiler/plugin versions.
+// Field numbers are permanent: reserve removed tags/names; never reuse them.
+
+enum ErrorCode {
+  ERROR_CODE_UNSPECIFIED = 0;
+  ERROR_INVALID_MESSAGE = 1;
+  ERROR_INCOMPATIBLE_VERSION = 2;
+  ERROR_UNSUPPORTED_MESSAGE = 3;
+  ERROR_AUTHENTICATION_FAILED = 4;
+  ERROR_NOT_TRUSTED = 5;
+  ERROR_NOT_AUTHORIZED = 6;
+  ERROR_USER_ACTION_REQUIRED = 7;
+  ERROR_RESOURCE_LIMIT = 8;
+  ERROR_OPERATION_NOT_FOUND = 9;
+  ERROR_CONFLICT = 10;
+  ERROR_INSUFFICIENT_STORAGE = 11;
+  ERROR_PERMISSION_REQUIRED = 12;
+  ERROR_INTEGRITY_FAILED = 13;
+  ERROR_CANCELLED = 14;
+  ERROR_TEMPORARY_FAILURE = 15;
+  ERROR_INTERNAL_FAILURE = 16;
+}
+
+enum ResultStatus {
+  RESULT_STATUS_UNSPECIFIED = 0;
+  RESULT_ACCEPTED = 1;
+  RESULT_REJECTED = 2;
+  RESULT_COMPLETED = 3;
+  RESULT_ALREADY_TERMINAL = 4;
+}
+
+message Envelope {
+  uint32 protocol_major = 1;
+  uint32 protocol_minor = 2;
+  bytes message_id = 3;       // exactly 16 random bytes
+  bytes correlation_id = 4;   // exactly 16 bytes when present/required
+  oneof body {
+    ClientHello client_hello = 10;
+    ServerHello server_hello = 11;
+    IdentityProof identity_proof = 12;
+    HandshakeResult handshake_result = 13;
+    PairingDecision pairing_decision = 30;
+    CapabilityOffer capability_offer = 14;
+    CapabilityResult capability_result = 15;
+    Request request = 16;
+    Response response = 17;
+    Event event = 18;
+    TransferOffer transfer_offer = 19;
+    TransferDecision transfer_decision = 20;
+    TransferChunk transfer_chunk = 21;
+    TransferCheckpoint transfer_checkpoint = 22;
+    TransferFinish transfer_finish = 23;
+    TransferResult transfer_result = 24;
+    CancelOperation cancel_operation = 25;
+    CancelResult cancel_result = 26;
+    SnapshotRequest snapshot_request = 27;
+    SnapshotResponse snapshot_response = 28;
+    ProtocolError error = 29;
+  }
+}
+
+message ClientHello {
+  uint32 min_major = 1;
+  uint32 max_major = 2;
+  uint32 max_minor = 3;
+  uint32 min_minor = 4;
+  bytes nonce = 5;              // exactly 32 bytes
+  repeated string crypto_profiles = 6;
+  uint32 max_control_frame = 7;
+  bytes pairing_id = 8;          // empty for routine sessions; exactly 16 bytes for pairing
+}
+message ServerHello {
+  uint32 selected_major = 1;
+  uint32 selected_minor = 2;
+  bytes client_nonce = 3;
+  bytes server_nonce = 4;       // exactly 32 bytes
+  string crypto_profile = 5;
+  uint32 max_control_frame = 6;
+  uint32 max_transfer_chunk = 7;
+  bytes pairing_id = 8;          // echoes ClientHello; exact match required
+}
+message IdentityProof {
+  bytes device_id = 1;          // exactly 32 bytes
+  bytes certificate_der = 2;    // bounded; SPKI must derive device_id
+  reserved 3;
+  reserved "nonce";             // freshness is provided by ClientHello/ServerHello nonces
+  bytes transcript_signature = 4;
+  string proof_purpose = 5;     // PAIRING or SESSION
+}
+message HandshakeResult {
+  bool success = 1;
+  bytes authenticated_device_id = 2;
+  uint32 selected_major = 3;
+  uint32 selected_minor = 4;
+  repeated Capability negotiated_capabilities = 5;
+  ErrorCode failure_code = 6;
+}
+message PairingDecision {
+  bytes pairing_id = 1;
+  bool locally_confirmed = 2;
+  bytes transcript_digest = 3;
+  string safe_rejection_code = 4;
+}
+message Capability {
+  string feature_id = 1;
+  uint32 min_version = 2;
+  uint32 max_version = 3;
+  bool required = 4;
+}
+message CapabilityOffer { repeated Capability capabilities = 1; }
+message CapabilityResult {
+  repeated Capability selected = 1;
+  repeated string rejected_required_feature_ids = 2;
+}
+
+message Request {
+  bytes request_id = 1;          // exactly 16 random bytes
+  bytes idempotency_key = 2;     // required for side effects
+  uint64 deadline_unix_ms = 3;
+  string feature_id = 4;
+  uint32 feature_version = 5;
+  oneof body {
+    DeviceSnapshotRequest device_snapshot = 10;
+    StartFeatureOperation start_feature_operation = 11;
+  }
+}
+message DeviceSnapshotRequest { bytes cursor = 1; uint32 page_size = 2; }
+message StartFeatureOperation {
+  oneof operation {
+    ShareContent share_content = 1;
+    ClipboardUpdate clipboard_update = 2;
+    NotificationUpdate notification_update = 3;
+  }
+}
+message ShareContent {
+  enum ContentKind {
+    CONTENT_KIND_UNSPECIFIED = 0;
+    CONTENT_TEXT = 1;
+    CONTENT_LINK = 2;
+  }
+  ContentKind kind = 1;
+  string text_or_url = 2;
+}
+message ClipboardUpdate {
+  string text = 1;
+  uint64 observed_at_unix_ms = 2;
+  bytes origin_event_id = 3;
+}
+message NotificationUpdate {
+  string source_package = 1;
+  string title = 2;
+  string body = 3;
+  uint64 observed_at_unix_ms = 4;
+  bytes notification_id = 5;
+}
+message Response {
+  bytes request_id = 1;
+  ResultStatus status = 2;
+  bytes operation_id = 3;
+  ErrorCode error_code = 4;
+  string safe_detail_code = 5;
+  bytes bounded_result = 6;
+}
+message Event {
+  bytes session_id = 1;
+  uint64 sequence = 2;
+  bytes operation_id = 3;
+  string feature_id = 4;
+  string event_type = 5;
+  uint32 progress_per_mille = 6;
+  ErrorCode error_code = 7;
+  string safe_detail_code = 8;
+  bytes bounded_payload = 9;
+}
+
+message TransferOffer {
+  bytes transfer_id = 1;
+  string safe_display_name = 2;
+  uint64 byte_size = 3;
+  string digest_algorithm = 4;   // v1 requires SHA-256
+  bytes digest = 5;              // exactly 32 bytes for SHA-256
+  string media_type = 6;
+  bool receiver_decision_required = 7;
+}
+message TransferDecision {
+  bytes transfer_id = 1;
+  bool accepted = 2;
+  ErrorCode rejection_code = 3;
+  bytes opaque_resume_token = 4;
+}
+message TransferChunk {
+  bytes transfer_id = 1;
+  uint64 offset = 2;
+  bytes data = 3;                // bounded by negotiated chunk ceiling
+  bytes chunk_digest_sha256 = 4;
+}
+message TransferCheckpoint {
+  bytes transfer_id = 1;
+  uint64 durable_offset = 2;
+  bytes opaque_resume_token = 3;
+  bool complete = 4;
+}
+message TransferFinish {
+  bytes transfer_id = 1;
+  uint64 final_byte_size = 2;
+  bytes final_digest_sha256 = 3;
+}
+message TransferResult {
+  bytes transfer_id = 1;
+  ResultStatus status = 2;
+  uint64 durable_offset = 3;
+  ErrorCode error_code = 4;
+}
+message CancelOperation { bytes operation_id = 1; }
+message CancelResult {
+  bytes operation_id = 1;
+  ResultStatus status = 2;
+  ErrorCode error_code = 3;
+}
+message SnapshotRequest { bytes cursor = 1; uint32 page_size = 2; }
+message SnapshotResponse {
+  bytes session_id = 1;
+  uint64 snapshot_sequence = 2;
+  uint64 observed_at_unix_ms = 3;
+  bytes bounded_snapshot = 4;
+  bytes next_cursor = 5;
+}
+message ProtocolError {
+  ErrorCode code = 1;
+  bytes correlation_id = 2;
+  bool retryable = 3;
+  string safe_detail_code = 4;
+}

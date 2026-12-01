@@ -1,0 +1,40 @@
+# Rust build outputs
+/target/
+**/target/
+
+# Android/Gradle and generated build outputs
+/.gradle/
+**/.gradle/
+**/build/
+**/captures/
+**/.externalNativeBuild/
+**/.cxx/
+local.properties
+
+# IDE and editor state
+.idea/
+.vscode/
+*.iml
+*.suo
+*.user
+
+# Local environment, credentials and signing material
+.env
+.env.*
+!.env.example
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.pem
+*.key
+secrets/
+
+# Logs, temporary files and OS metadata
+*.log
+*.tmp
+*.temp
+*.swp
+Thumbs.db
+Desktop.ini
+.DS_Store

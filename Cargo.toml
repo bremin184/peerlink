@@ -1,0 +1,33 @@
+[workspace]
+members = [
+    "engine/crates/peerlink-core",
+    "engine/crates/peerlink-protocol",
+    "engine/crates/peerlink-engine",
+]
+default-members = [
+    "engine/crates/peerlink-core",
+    "engine/crates/peerlink-protocol",
+    "engine/crates/peerlink-engine",
+]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+publish = false
+
+[workspace.dependencies]
+peerlink-core = { path = "engine/crates/peerlink-core", version = "0.1.0" }
+peerlink-protocol = { path = "engine/crates/peerlink-protocol", version = "0.1.0" }
+tokio = { version = "~1.53.0", default-features = false, features = ["rt", "rt-multi-thread", "sync", "time"] }
+prost = { version = "=0.14.6", features = ["derive"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+all = "warn"
+unwrap_used = "warn"
+expect_used = "warn"
