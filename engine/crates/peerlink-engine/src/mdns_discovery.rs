@@ -220,7 +220,7 @@ impl Browser {
             .get_addresses_v4()
             .into_iter()
             .take(MAX_ENDPOINTS_PER_SERVICE)
-            .map(|address| IpAddr::V4(address))
+            .map(IpAddr::V4)
             .find(|address| !address.is_unspecified() && !address.is_multicast())
         else {
             return Ok(None);

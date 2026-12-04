@@ -43,3 +43,20 @@ This phase is not fully complete. First restore local/CI schema generation and r
 ## Repository status
 
 Branch and final commit are recorded in the task completion response after publication. No direct push to `main`, merge, force push, release, repository-setting change, authentication or pairing implementation was performed.
+
+## PL-IMP-004-VERIFY — verification follow-up (2026-12-04)
+
+**Recommendation: NOT ACCEPTED for closure.** The evidence below does not satisfy the cross-platform and runtime acceptance criteria.
+
+- Current local revision at review start: `d21c2927fb43b47cc1d6db2300326ad0c18453b3` on `feat/pl-imp-004-local-discovery-transport`; working tree was clean.
+- Local OS registry metadata: Windows 10 Pro, display version 25H2, build 26200. This is not Windows 10 22H2 or a separately verified Windows 11 device, so no requested Windows release is claimed.
+- `cargo fmt --all -- --check` and `python tools/check_doc_links.py` passed locally.
+- Local `cargo check --workspace --all-features --offline` passed using cached artifacts and did not rerun the protocol build script. A forced `cargo test --workspace --all-features --offline` and Clippy invocation both failed before crate tests/lints because the pinned `protoc-bin-vendored` Windows executable could not start: Windows loader error 623, “Illegal System DLL Relocation.” The file is `protoc-bin-vendored-win32` 3.3.0 selected by the lockfile. This establishes an executable/host loader failure; it does not establish why this Windows installation reports a relocation conflict.
+- Hosted Actions run [46672039818](https://github.com/bremin184/peerlink/actions/runs/46672039818) for the original implementation commit ran on Windows Server 2025 build 26100 and Ubuntu. Formatting passed on both; the protocol generator compiled on both; Clippy failed on both with the two source lints now corrected in the verification follow-up. Workspace tests, docs and the Linux codegen reproducibility step were skipped after Clippy failed. The dependency audit, Android PoC compile and Windows CNG PoC test passed in that run. These results apply to `d21c292`, not to the later verification edits.
+- Seven additional transport tests were added for refusal, timeout, cancellation/permit reuse, interrupted response, malformed and oversized frame rejection, inbound concurrency, and drop cleanup. They remain **unexecuted** locally because of the protoc launch error; a new CI run is required before they count as evidence.
+- Android SDK platform tools are installed, but the local ADB daemon failed to start and reported no usable device list. No Android device/emulator tests were run. Windows 10 22H2, Windows 11, two-harness discovery, and Windows–Android LAN interoperability were not run. No CI evidence can establish multicast behavior, normal internet non-disruption or runtime resource cleanup.
+- `cargo audit --deny warnings` was attempted locally but could not acquire its advisory DB lock under the read-only Cargo home. The previous hosted dependency audit passed on the original commit; it must rerun for the verification commit.
+
+The local protoc issue is narrowed to this host: the pinned compiler was invoked successfully in the original hosted Windows Server 2025 and Ubuntu Clippy jobs, while the current Windows host rejects it before launch. Keep the pinned vendored compiler strategy; do not substitute an unpinned machine installation. Recovery still requires an environment change or a reviewed toolchain change, followed by an actual clean code-generation check. The CI job must run on the follow-up commit before the newly added tests or Clippy fixes are considered verified.
+
+PL-SEC-001 findings remain unchanged and open. No pairing, authentication, TLS, trusted session, or application data operation was added.

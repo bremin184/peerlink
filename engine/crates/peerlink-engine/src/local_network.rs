@@ -247,6 +247,13 @@ impl TcpProbeServer {
     }
 }
 
+impl Drop for TcpProbeServer {
+    fn drop(&mut self) {
+        // A dropped owner must not leave the accept loop running in the background.
+        let _ = self.shutdown_tx.send(true);
+    }
+}
+
 async fn accept_loop(
     listener: TcpListener,
     config: NetworkConfig,
@@ -450,15 +457,233 @@ mod tests {
             .expect("server shuts down");
     }
 
+    #[tokio::test]
+    async fn dropped_server_closes_silent_connections() {
+        let server = TcpProbeServer::bind(
+            "127.0.0.1:0".parse().expect("socket addr"),
+            NetworkConfig::default(),
+        )
+        .await
+        .expect("bind loopback listener");
+        let address = server.local_addr();
+        let mut peer = TcpStream::connect(address)
+            .await
+            .expect("connect to listener");
+        drop(server);
+        let mut byte = [0_u8; 1];
+        let closed = matches!(
+            tokio::time::timeout(Duration::from_secs(2), peer.read(&mut byte)).await,
+            Ok(Ok(0)) | Ok(Err(_))
+        );
+        assert!(closed, "server drop closes or resets the peer socket");
+    }
+
+    #[tokio::test]
+    async fn connection_refusal_is_reported_as_io_failure() {
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("reserve local port");
+        let endpoint = listener.local_addr().expect("read reserved endpoint");
+        drop(listener);
+        let client = ConnectivityClient::new(NetworkConfig::default()).expect("valid config");
+        assert_eq!(client.probe(endpoint).await, Err(NetworkError::IoFailure));
+    }
+
+    #[tokio::test]
+    async fn silent_peer_times_out() {
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind fake peer");
+        let endpoint = listener.local_addr().expect("read fake peer endpoint");
+        let accept = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.expect("accept probe");
+            let mut prefix = [0_u8; 4];
+            socket
+                .read_exact(&mut prefix)
+                .await
+                .expect("read probe prefix");
+            let mut payload = vec![0; u32::from_be_bytes(prefix) as usize];
+            socket
+                .read_exact(&mut payload)
+                .await
+                .expect("read probe payload");
+            tokio::time::sleep(Duration::from_secs(2)).await;
+        });
+        let config = NetworkConfig {
+            io_timeout: Duration::from_millis(100),
+            ..NetworkConfig::default()
+        };
+        let client = ConnectivityClient::new(config).expect("valid config");
+        assert_eq!(client.probe(endpoint).await, Err(NetworkError::TimedOut));
+        accept.abort();
+    }
+
+    #[tokio::test]
+    async fn cancelled_probe_releases_outbound_slot_and_socket() {
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind fake peer");
+        let endpoint = listener.local_addr().expect("read fake peer endpoint");
+        let (accepted_tx, accepted_rx) = tokio::sync::oneshot::channel();
+        let accept = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.expect("accept probe");
+            let mut prefix = [0_u8; 4];
+            socket
+                .read_exact(&mut prefix)
+                .await
+                .expect("read probe prefix");
+            let mut payload = vec![0; u32::from_be_bytes(prefix) as usize];
+            socket
+                .read_exact(&mut payload)
+                .await
+                .expect("read probe payload");
+            let _ = accepted_tx.send(());
+            let mut byte = [0_u8; 1];
+            let _ = socket.read(&mut byte).await;
+        });
+        let config = NetworkConfig {
+            max_outbound_connections: 1,
+            io_timeout: Duration::from_secs(3),
+            ..NetworkConfig::default()
+        };
+        let client = Arc::new(ConnectivityClient::new(config).expect("valid config"));
+        let first_client = client.clone();
+        let first = tokio::spawn(async move { first_client.probe(endpoint).await });
+        tokio::time::timeout(Duration::from_secs(2), accepted_rx)
+            .await
+            .expect("fake peer receives first probe")
+            .expect("fake peer notification arrives");
+        assert_eq!(
+            client.probe(endpoint).await,
+            Err(NetworkError::OutboundLimitReached),
+            "the in-flight probe consumes the only outbound slot"
+        );
+        first.abort();
+        assert!(
+            first
+                .await
+                .expect_err("probe task was cancelled")
+                .is_cancelled()
+        );
+        accept.await.expect("fake peer closes after cancellation");
+
+        let server = TcpProbeServer::bind(
+            "127.0.0.1:0".parse().expect("socket addr"),
+            NetworkConfig::default(),
+        )
+        .await
+        .expect("bind valid probe server");
+        assert!(
+            client.probe(server.local_addr()).await.is_ok(),
+            "cancellation returns the outbound permit for reuse"
+        );
+        server.shutdown().await.expect("server shuts down");
+    }
+
+    #[tokio::test]
+    async fn interrupted_response_is_reported_as_io_failure() {
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind fake peer");
+        let endpoint = listener.local_addr().expect("read fake peer endpoint");
+        let accept = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.expect("accept probe");
+            let mut prefix = [0_u8; 4];
+            socket
+                .read_exact(&mut prefix)
+                .await
+                .expect("read probe prefix");
+            let mut payload = vec![0; u32::from_be_bytes(prefix) as usize];
+            socket
+                .read_exact(&mut payload)
+                .await
+                .expect("read probe payload");
+            socket
+                .write_all(&[0, 0])
+                .await
+                .expect("send truncated response");
+        });
+        let client = ConnectivityClient::new(NetworkConfig::default()).expect("valid config");
+        assert_eq!(client.probe(endpoint).await, Err(NetworkError::IoFailure));
+        accept.await.expect("fake peer completes");
+    }
+
+    #[tokio::test]
+    async fn oversized_and_malformed_frames_are_rejected_without_response() {
+        let server = TcpProbeServer::bind(
+            "127.0.0.1:0".parse().expect("socket addr"),
+            NetworkConfig::default(),
+        )
+        .await
+        .expect("bind loopback listener");
+        for declared_length in [0_u32, (MAX_PROBE_FRAME_BYTES + 1) as u32] {
+            let mut peer = TcpStream::connect(server.local_addr())
+                .await
+                .expect("connect to listener");
+            peer.write_all(&declared_length.to_be_bytes())
+                .await
+                .expect("send invalid frame prefix");
+            let mut byte = [0_u8; 1];
+            let read = tokio::time::timeout(Duration::from_secs(2), peer.read(&mut byte))
+                .await
+                .expect("invalid frame is rejected promptly")
+                .expect("socket read succeeds");
+            assert_eq!(read, 0, "invalid frame has no response");
+        }
+        server.shutdown().await.expect("server shuts down");
+    }
+
+    #[tokio::test]
+    async fn inbound_concurrency_limit_rejects_extra_silent_peer() {
+        let config = NetworkConfig {
+            max_inbound_connections: 1,
+            io_timeout: Duration::from_secs(3),
+            ..NetworkConfig::default()
+        };
+        let server = TcpProbeServer::bind("127.0.0.1:0".parse().expect("socket addr"), config)
+            .await
+            .expect("bind loopback listener");
+        let _first = TcpStream::connect(server.local_addr())
+            .await
+            .expect("first peer connects");
+        tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                if matches!(server.try_recv_event(), Ok(TransportEvent::Accepted { .. })) {
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("server accepts the first peer");
+        let mut second = TcpStream::connect(server.local_addr())
+            .await
+            .expect("second TCP handshake completes before application rejection");
+        let mut byte = [0_u8; 1];
+        let read = tokio::time::timeout(Duration::from_secs(2), second.read(&mut byte))
+            .await
+            .expect("over-limit peer is closed promptly")
+            .expect("socket read succeeds");
+        assert_eq!(read, 0, "over-limit connection is immediately closed");
+        server.shutdown().await.expect("server shuts down");
+    }
+
     #[test]
     fn rejects_zero_and_excessive_limits() {
-        let mut config = NetworkConfig::default();
-        config.max_inbound_connections = 0;
+        let config = NetworkConfig {
+            max_inbound_connections: 0,
+            ..NetworkConfig::default()
+        };
         assert_eq!(config.validate(), Err(NetworkError::InvalidConfiguration));
-        config.max_inbound_connections = 65;
+        let config = NetworkConfig {
+            max_inbound_connections: 65,
+            ..NetworkConfig::default()
+        };
         assert_eq!(config.validate(), Err(NetworkError::InvalidConfiguration));
-        config.max_inbound_connections = 8;
-        config.max_frame_bytes = MIN_PROBE_FRAME_BYTES - 1;
+        let config = NetworkConfig {
+            max_frame_bytes: MIN_PROBE_FRAME_BYTES - 1,
+            ..NetworkConfig::default()
+        };
         assert_eq!(config.validate(), Err(NetworkError::InvalidConfiguration));
     }
 }
