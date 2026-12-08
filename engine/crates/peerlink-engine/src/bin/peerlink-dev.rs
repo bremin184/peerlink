@@ -6,7 +6,7 @@ use peerlink_engine::local_network::{
     ConnectivityClient, NetworkConfig, TcpProbeServer, TransportEvent,
 };
 #[cfg(not(target_os = "android"))]
-use peerlink_engine::mdns_discovery::{Advertisement, Browser, CandidateEvent};
+use peerlink_engine::mdns_discovery::{Advertisement, AdvertisementEvent, Browser, CandidateEvent};
 use peerlink_engine::{EngineConfig, EngineEvent, PeerLinkEngine};
 use std::net::SocketAddr;
 use std::process::ExitCode;
@@ -173,13 +173,31 @@ fn host_command(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
         NetworkConfig::default(),
     ))?;
     let advertisement = Advertisement::start(&name, server.local_addr().port())?;
+    let status = advertisement.status_summary()?;
     println!(
-        "listening on {}; advertised via local DNS-SD for {seconds}s",
+        "listening on {}; DNS-SD registration requested for {seconds}s",
         server.local_addr()
+    );
+    println!(
+        "DNS-SD daemon sockets: IPv4 bound={}, IPv6 bound={}, interfaces={}",
+        status.ipv4_socket_bound, status.ipv6_socket_bound, status.enabled_interface_count
     );
     println!("unauthenticated only; no identity, trust or application data");
     let deadline = std::time::Instant::now() + Duration::from_secs(seconds);
+    let mut announcement_reported = false;
     while std::time::Instant::now() < deadline {
+        while let Some(event) = advertisement.try_recv_event() {
+            match event {
+                AdvertisementEvent::Announced if !announcement_reported => {
+                    println!("DNS-SD announcement reported by daemon");
+                    announcement_reported = true;
+                }
+                AdvertisementEvent::Announced => {}
+                AdvertisementEvent::DaemonError(error) => {
+                    eprintln!("DNS-SD daemon error: {error}");
+                }
+            }
+        }
         loop {
             match server.try_recv_event() {
                 Ok(TransportEvent::Accepted { remote_addr }) => {
@@ -196,6 +214,9 @@ fn host_command(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
                 }
                 Ok(TransportEvent::Failed { remote_addr, error }) => {
                     println!("connection from {remote_addr} ended: {error}");
+                }
+                Ok(TransportEvent::AcceptFailed { error }) => {
+                    eprintln!("listener accept attempt failed: {error}");
                 }
                 Err(
                     std::sync::mpsc::TryRecvError::Empty
@@ -242,6 +263,21 @@ fn discover_command(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>>
             None => {}
         }
     }
+    let counters = browser.counters();
+    println!(
+        "DNS-SD browse stages: searches_started={}, services_found={}, services_resolved={}, candidate_events={}, duplicate_resolutions={}, rejected_invalid_records={}, rejected_unsupported_version={}, rejected_without_ipv4={}, rejected_at_capacity={}, service_removals={}, candidate_expirations={}",
+        counters.searches_started,
+        counters.services_found,
+        counters.services_resolved,
+        counters.candidate_events,
+        counters.duplicate_resolutions,
+        counters.rejected_invalid_records,
+        counters.rejected_unsupported_version,
+        counters.rejected_without_ipv4,
+        counters.rejected_at_capacity,
+        counters.service_removals,
+        counters.candidate_expirations,
+    );
     browser.stop()?;
     println!("discovery stopped");
     Ok(())

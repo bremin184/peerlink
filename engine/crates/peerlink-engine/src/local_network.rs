@@ -5,6 +5,7 @@
 
 use peerlink_protocol::{MAX_CONTROL_FRAME_BYTES, encode_frame, generated};
 use std::fmt;
+use std::io;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError};
@@ -65,13 +66,34 @@ impl NetworkConfig {
     }
 }
 
-/// Safe, non-peer-controlled error categories for the connectivity layer.
+/// Socket operation that failed, used to distinguish bind/connect/protocol failures.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum NetworkOperation {
+    Bind,
+    LocalAddress,
+    Connect,
+    SetNoDelay,
+    PeerAddress,
+    WriteFrame,
+    ReadFramePrefix,
+    ReadFrameBody,
+    Shutdown,
+    Accept,
+}
+
+/// Safe error categories for the connectivity layer, retaining OS socket diagnostics.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum NetworkError {
     /// A resource ceiling or timeout was invalid.
     InvalidConfiguration,
-    /// The socket could not be bound, connected, read, or written.
-    IoFailure,
+    /// A socket operation failed. Preserve its stage and OS error for diagnosis.
+    IoFailure {
+        operation: NetworkOperation,
+        kind: io::ErrorKind,
+        raw_os_error: Option<i32>,
+    },
+    /// The listener task failed unexpectedly.
+    ListenerTaskFailed,
     /// A configured deadline elapsed.
     TimedOut,
     /// The bounded protocol frame or message was invalid.
@@ -86,15 +108,34 @@ pub enum NetworkError {
 
 impl fmt::Display for NetworkError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::InvalidConfiguration => "network limits are invalid",
-            Self::IoFailure => "network operation failed",
-            Self::TimedOut => "network operation timed out",
-            Self::InvalidMessage => "peer sent an invalid connectivity message",
-            Self::ProbeMismatch => "peer returned a different connectivity probe",
-            Self::OutboundLimitReached => "outbound connection limit reached",
-            Self::RandomUnavailable => "system random source is unavailable",
-        })
+        match self {
+            Self::InvalidConfiguration => f.write_str("network limits are invalid"),
+            Self::IoFailure {
+                operation,
+                kind,
+                raw_os_error,
+            } => {
+                write!(f, "{operation:?} failed ({kind:?}")?;
+                if let Some(code) = raw_os_error {
+                    write!(f, ", OS error {code}")?;
+                }
+                f.write_str(")")
+            }
+            Self::TimedOut => f.write_str("network operation timed out"),
+            Self::InvalidMessage => f.write_str("peer sent an invalid connectivity message"),
+            Self::ProbeMismatch => f.write_str("peer returned a different connectivity probe"),
+            Self::OutboundLimitReached => f.write_str("outbound connection limit reached"),
+            Self::RandomUnavailable => f.write_str("system random source is unavailable"),
+            Self::ListenerTaskFailed => f.write_str("network listener task failed"),
+        }
+    }
+}
+
+fn io_failure(operation: NetworkOperation, error: io::Error) -> NetworkError {
+    NetworkError::IoFailure {
+        operation,
+        kind: error.kind(),
+        raw_os_error: error.raw_os_error(),
     }
 }
 
@@ -125,6 +166,8 @@ pub enum TransportEvent {
         remote_addr: SocketAddr,
         error: NetworkError,
     },
+    /// The OS rejected an accept attempt before a remote endpoint was available.
+    AcceptFailed { error: NetworkError },
 }
 
 /// Outbound probe client with a bounded number of concurrent attempts.
@@ -155,10 +198,10 @@ impl ConnectivityClient {
             tokio::time::timeout(self.config.connect_timeout, TcpStream::connect(endpoint))
                 .await
                 .map_err(|_| NetworkError::TimedOut)?
-                .map_err(|_| NetworkError::IoFailure)?;
+                .map_err(|error| io_failure(NetworkOperation::Connect, error))?;
         stream
             .set_nodelay(true)
-            .map_err(|_| NetworkError::IoFailure)?;
+            .map_err(|error| io_failure(NetworkOperation::SetNoDelay, error))?;
 
         let probe_id = random_message_id()?;
         let request = generated::Envelope {
@@ -182,11 +225,13 @@ impl ConnectivityClient {
         if !matches_probe {
             return Err(NetworkError::ProbeMismatch);
         }
-        let remote_addr = stream.peer_addr().map_err(|_| NetworkError::IoFailure)?;
+        let remote_addr = stream
+            .peer_addr()
+            .map_err(|error| io_failure(NetworkOperation::PeerAddress, error))?;
         stream
             .shutdown()
             .await
-            .map_err(|_| NetworkError::IoFailure)?;
+            .map_err(|error| io_failure(NetworkOperation::Shutdown, error))?;
         Ok(ProbeReceipt {
             remote_addr,
             round_trip: started.elapsed(),
@@ -209,8 +254,10 @@ impl TcpProbeServer {
         config.validate()?;
         let listener = TcpListener::bind(address)
             .await
-            .map_err(|_| NetworkError::IoFailure)?;
-        let local_addr = listener.local_addr().map_err(|_| NetworkError::IoFailure)?;
+            .map_err(|error| io_failure(NetworkOperation::Bind, error))?;
+        let local_addr = listener
+            .local_addr()
+            .map_err(|error| io_failure(NetworkOperation::LocalAddress, error))?;
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
         let (event_tx, events) = mpsc::sync_channel(64);
         let task = tokio::spawn(accept_loop(listener, config.clone(), shutdown_rx, event_tx));
@@ -241,7 +288,7 @@ impl TcpProbeServer {
             tokio::time::timeout(self.drain_timeout, task)
                 .await
                 .map_err(|_| NetworkError::TimedOut)?
-                .map_err(|_| NetworkError::IoFailure)?;
+                .map_err(|_| NetworkError::ListenerTaskFailed)?;
         }
         Ok(())
     }
@@ -262,6 +309,7 @@ async fn accept_loop(
 ) {
     let permits = Arc::new(Semaphore::new(config.max_inbound_connections));
     let mut connections = JoinSet::new();
+    let mut last_accept_error_report = None;
     loop {
         while connections.try_join_next().is_some() {}
         tokio::select! {
@@ -269,9 +317,20 @@ async fn accept_loop(
                 if changed.is_err() || *shutdown.borrow() { break; }
             }
             accepted = listener.accept() => {
-                let Ok((stream, remote_addr)) = accepted else {
-                    tokio::time::sleep(Duration::from_millis(50)).await;
-                    continue;
+                let (stream, remote_addr) = match accepted {
+                    Ok(accepted) => accepted,
+                    Err(error) => {
+                        if last_accept_error_report
+                            .is_none_or(|last: tokio::time::Instant| last.elapsed() >= Duration::from_secs(5))
+                        {
+                            try_emit(&event_tx, TransportEvent::AcceptFailed {
+                                error: io_failure(NetworkOperation::Accept, error),
+                            });
+                            last_accept_error_report = Some(tokio::time::Instant::now());
+                        }
+                        tokio::time::sleep(Duration::from_millis(50)).await;
+                        continue;
+                    }
                 };
                 try_emit(&event_tx, TransportEvent::Accepted { remote_addr });
                 let Ok(permit) = permits.clone().try_acquire_owned() else {
@@ -308,7 +367,7 @@ fn try_emit(sender: &SyncSender<TransportEvent>, event: TransportEvent) {
 async fn serve_probe(mut stream: TcpStream, config: &NetworkConfig) -> Result<(), NetworkError> {
     stream
         .set_nodelay(true)
-        .map_err(|_| NetworkError::IoFailure)?;
+        .map_err(|error| io_failure(NetworkOperation::SetNoDelay, error))?;
     let request = read_envelope(&mut stream, config).await?;
     let probe_id = match request.body {
         Some(generated::envelope::Body::ConnectivityProbe(probe))
@@ -331,7 +390,10 @@ async fn serve_probe(mut stream: TcpStream, config: &NetworkConfig) -> Result<()
         )),
     };
     write_envelope(&mut stream, &reply, config).await?;
-    stream.shutdown().await.map_err(|_| NetworkError::IoFailure)
+    stream
+        .shutdown()
+        .await
+        .map_err(|error| io_failure(NetworkOperation::Shutdown, error))
 }
 
 async fn write_envelope(
@@ -348,7 +410,7 @@ async fn write_envelope(
     tokio::time::timeout(config.io_timeout, stream.write_all(&frame))
         .await
         .map_err(|_| NetworkError::TimedOut)?
-        .map_err(|_| NetworkError::IoFailure)
+        .map_err(|error| io_failure(NetworkOperation::WriteFrame, error))
 }
 
 async fn read_envelope(
@@ -359,7 +421,7 @@ async fn read_envelope(
     tokio::time::timeout(config.io_timeout, stream.read_exact(&mut prefix))
         .await
         .map_err(|_| NetworkError::TimedOut)?
-        .map_err(|_| NetworkError::IoFailure)?;
+        .map_err(|error| io_failure(NetworkOperation::ReadFramePrefix, error))?;
     let declared = u32::from_be_bytes(prefix) as usize;
     if declared == 0 || declared > config.max_frame_bytes {
         return Err(NetworkError::InvalidMessage);
@@ -370,7 +432,7 @@ async fn read_envelope(
     tokio::time::timeout(config.io_timeout, stream.read_exact(&mut frame[4..]))
         .await
         .map_err(|_| NetworkError::TimedOut)?
-        .map_err(|_| NetworkError::IoFailure)?;
+        .map_err(|error| io_failure(NetworkOperation::ReadFrameBody, error))?;
     peerlink_protocol::decode_frame(&frame).map_err(|_| NetworkError::InvalidMessage)
 }
 
@@ -384,6 +446,7 @@ fn random_message_id() -> Result<[u8; 16], NetworkError> {
 #[allow(clippy::expect_used)]
 mod tests {
     use super::*;
+    use std::net::{IpAddr, Ipv4Addr};
 
     #[tokio::test]
     async fn tcp_probe_round_trip_is_bounded_and_unauthenticated() {
@@ -398,6 +461,27 @@ mod tests {
             .await
             .expect("probe succeeds");
         assert_eq!(receipt.remote_addr, server.local_addr());
+        assert!(matches!(
+            server.try_recv_event(),
+            Ok(TransportEvent::Accepted { .. })
+        ));
+        server.shutdown().await.expect("server shuts down");
+    }
+
+    #[tokio::test]
+    async fn wildcard_listener_accepts_loopback_probe() {
+        let config = NetworkConfig::default();
+        let server =
+            TcpProbeServer::bind("0.0.0.0:0".parse().expect("socket addr"), config.clone())
+                .await
+                .expect("bind wildcard listener");
+        let endpoint = SocketAddr::from((Ipv4Addr::LOCALHOST, server.local_addr().port()));
+        let client = ConnectivityClient::new(config).expect("client limits valid");
+        let receipt = client
+            .probe(endpoint)
+            .await
+            .expect("wildcard listener accepts loopback probe");
+        assert_eq!(receipt.remote_addr.ip(), IpAddr::V4(Ipv4Addr::LOCALHOST));
         assert!(matches!(
             server.try_recv_event(),
             Ok(TransportEvent::Accepted { .. })
@@ -486,7 +570,14 @@ mod tests {
         let endpoint = listener.local_addr().expect("read reserved endpoint");
         drop(listener);
         let client = ConnectivityClient::new(NetworkConfig::default()).expect("valid config");
-        assert_eq!(client.probe(endpoint).await, Err(NetworkError::IoFailure));
+        assert!(matches!(
+            client.probe(endpoint).await,
+            Err(NetworkError::IoFailure {
+                operation: NetworkOperation::Connect,
+                kind: std::io::ErrorKind::ConnectionRefused,
+                ..
+            })
+        ));
     }
 
     #[tokio::test]
@@ -604,8 +695,48 @@ mod tests {
                 .expect("send truncated response");
         });
         let client = ConnectivityClient::new(NetworkConfig::default()).expect("valid config");
-        assert_eq!(client.probe(endpoint).await, Err(NetworkError::IoFailure));
+        assert!(matches!(
+            client.probe(endpoint).await,
+            Err(NetworkError::IoFailure {
+                operation: NetworkOperation::ReadFramePrefix,
+                kind: std::io::ErrorKind::UnexpectedEof,
+                ..
+            })
+        ));
         accept.await.expect("fake peer completes");
+    }
+
+    #[test]
+    fn io_error_diagnostics_preserve_kind_and_raw_code() {
+        let error = io::Error::new(io::ErrorKind::PermissionDenied, "blocked by test policy");
+        let network_error = io_failure(NetworkOperation::Connect, error);
+        assert_eq!(
+            network_error,
+            NetworkError::IoFailure {
+                operation: NetworkOperation::Connect,
+                kind: io::ErrorKind::PermissionDenied,
+                raw_os_error: None,
+            }
+        );
+        assert_eq!(
+            network_error.to_string(),
+            "Connect failed (PermissionDenied)"
+        );
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn windows_socket_permission_error_retains_winsock_code() {
+        let error = io::Error::from_raw_os_error(10013);
+        let network_error = io_failure(NetworkOperation::Connect, error);
+        assert_eq!(
+            network_error,
+            NetworkError::IoFailure {
+                operation: NetworkOperation::Connect,
+                kind: io::ErrorKind::PermissionDenied,
+                raw_os_error: Some(10013),
+            }
+        );
     }
 
     #[tokio::test]

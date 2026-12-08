@@ -22,6 +22,10 @@ class LocalDiscoveryAdapter(
         fun onCandidate(candidate: Candidate, updated: Boolean)
         fun onUnavailable(serviceName: String)
         fun onFailure(stage: String, errorCode: Int)
+        fun onServiceRegistered(serviceName: String) = Unit
+        fun onDiscoveryStarted() = Unit
+        fun onDiscoveryStopRequested() = Unit
+        fun onMulticastLockChanged(held: Boolean) = Unit
     }
 
     data class Candidate(
@@ -58,9 +62,10 @@ class LocalDiscoveryAdapter(
     private var ownServiceName: String? = null
     private var started = false
 
-    /** Starts local TCP service advertising and browsing. The caller owns this foreground scope. */
+    /** Starts advertising/browsing on the main looper; the caller owns this foreground scope. */
     @Suppress("DEPRECATION")
     fun start(instanceName: String, port: Int) {
+        checkMainThread()
         require(instanceName.isNotBlank() && instanceName.length <= MAX_INSTANCE_NAME)
         require(instanceName.none(Char::isISOControl))
         require(port in 1..65535)
@@ -76,6 +81,7 @@ class LocalDiscoveryAdapter(
             callback.onFailure("multicast-lock", -1)
             return
         }
+        callback.onMulticastLockChanged(true)
         expiryHandler.postDelayed(expiryTask, EXPIRY_SWEEP_MS)
 
         val service = NsdServiceInfo().apply {
@@ -86,15 +92,17 @@ class LocalDiscoveryAdapter(
         }
         val registrationListener = object : NsdManager.RegistrationListener {
             override fun onServiceRegistered(info: NsdServiceInfo) {
+                if (!started) return
                 ownServiceName = info.serviceName
+                callback.onServiceRegistered(info.serviceName)
             }
             override fun onRegistrationFailed(info: NsdServiceInfo, errorCode: Int) {
-                callback.onFailure("registration", errorCode)
+                reportFailure("registration", errorCode)
                 close()
             }
             override fun onServiceUnregistered(info: NsdServiceInfo) = Unit
             override fun onUnregistrationFailed(info: NsdServiceInfo, errorCode: Int) {
-                callback.onFailure("unregistration", errorCode)
+                reportFailure("unregistration", errorCode)
             }
         }
         registration = registrationListener
@@ -107,8 +115,11 @@ class LocalDiscoveryAdapter(
         }
 
         val listener = object : NsdManager.DiscoveryListener {
-            override fun onDiscoveryStarted(serviceType: String) = Unit
+            override fun onDiscoveryStarted(serviceType: String) {
+                if (started) callback.onDiscoveryStarted()
+            }
             override fun onServiceFound(info: NsdServiceInfo) {
+                if (!started) return
                 if (info.serviceType != SERVICE_TYPE || !validName(info.serviceName)) return
                 if (info.serviceName == ownServiceName) return
                 if (info.serviceName !in known && resolving.size >= MAX_CANDIDATES) return
@@ -116,16 +127,17 @@ class LocalDiscoveryAdapter(
                 resolve(info)
             }
             override fun onServiceLost(info: NsdServiceInfo) {
+                if (!started) return
                 resolving.remove(info.serviceName)
                 if (known.remove(info.serviceName) != null) callback.onUnavailable(info.serviceName)
             }
             override fun onDiscoveryStopped(serviceType: String) = Unit
             override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
-                callback.onFailure("discovery-start", errorCode)
+                reportFailure("discovery-start", errorCode)
                 close()
             }
             override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {
-                callback.onFailure("discovery-stop", errorCode)
+                reportFailure("discovery-stop", errorCode)
             }
         }
         discovery = listener
@@ -143,7 +155,7 @@ class LocalDiscoveryAdapter(
             nsd.resolveService(info, object : NsdManager.ResolveListener {
             override fun onResolveFailed(service: NsdServiceInfo, errorCode: Int) {
                 resolving.remove(service.serviceName)
-                callback.onFailure("resolve", errorCode)
+                reportFailure("resolve", errorCode)
             }
 
             override fun onServiceResolved(service: NsdServiceInfo) {
@@ -166,7 +178,7 @@ class LocalDiscoveryAdapter(
             })
         } catch (_: RuntimeException) {
             resolving.remove(info.serviceName)
-            callback.onFailure("resolve", -1)
+            reportFailure("resolve", -1)
         }
     }
 
@@ -174,6 +186,7 @@ class LocalDiscoveryAdapter(
     private fun stopDiscoveryOnly() {
         val listener = discovery ?: return
         discovery = null
+        callback.onDiscoveryStopRequested()
         try {
             nsd.stopServiceDiscovery(listener)
         } catch (_: IllegalArgumentException) {
@@ -183,6 +196,7 @@ class LocalDiscoveryAdapter(
 
     @Suppress("DEPRECATION")
     override fun close() {
+        checkMainThread()
         if (!started) return
         started = false
         expiryHandler.removeCallbacks(expiryTask)
@@ -191,14 +205,27 @@ class LocalDiscoveryAdapter(
             try {
                 nsd.unregisterService(listener)
             } catch (_: IllegalArgumentException) {
-                callback.onFailure("unregistration", -1)
+                // Closing is terminal; do not invoke an asynchronous failure callback afterward.
             }
         }
         registration = null
         ownServiceName = null
         known.clear()
         resolving.clear()
-        if (multicastLock.isHeld) multicastLock.release()
+        if (multicastLock.isHeld) {
+            multicastLock.release()
+            callback.onMulticastLockChanged(false)
+        }
+    }
+
+    private fun reportFailure(stage: String, errorCode: Int) {
+        if (started) callback.onFailure(stage, errorCode)
+    }
+
+    private fun checkMainThread() {
+        check(Looper.myLooper() == Looper.getMainLooper()) {
+            "LocalDiscoveryAdapter lifecycle must run on the main looper"
+        }
     }
 
     private fun validName(name: String?): Boolean =

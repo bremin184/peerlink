@@ -4,6 +4,8 @@
 **Security status:** Unauthenticated only; PL-SEC-001 independent review remains incomplete and all findings remain open.
 **Baseline:** `06034bbf065dd1a944429331f79cc2daa4980927`
 
+**Authoritative evidence status (2026-12-08):** The later PL-IMP-004-DIAG-VERIFY results supersede earlier claims below that the current Rust suite or Android instrumentation compilation remained blocked. Rust tests (39), Clippy, formatting, documentation links and diff checks passed; Android instrumentation compiled; local Windows harness discovery/removal was observed. Android runtime and Windows–Android LAN tests have not occurred. PL-IMP-004 cross-platform readiness remains **NOT ACCEPTED**, and PL-SEC-001 remains open. The [validation matrix](../engineering/PL-IMP-004-validation-matrix.md) is the current evidence summary.
+
 ## Summary
 
 Added a bounded, one-message TCP connectivity check to the shared Rust engine crate and a desktop CLI host/discover/connect flow. Added DNS-SD resolution and candidate lifecycle handling to the development harness, a native Android `NsdManager` adapter proof, versioned connectivity-only Protobuf messages, test coverage, limits documentation and validation matrix. No pairing, TLS, identity verification, trust, persistent records or application operations were added.
@@ -24,7 +26,9 @@ The security objective is preserved: discovery and reachability remain untrusted
 - Android PoC `LocalDiscoveryAdapter`: native service registration/discovery/resolve/loss and cleanup; short foreground multicast lock; minimal manifest permissions; no identity data.
 - `ConnectivityProbe` and `ConnectivityAck` fields in the canonical schema and a golden Rust wire fixture.
 
-## Validation evidence
+## Initial implementation validation record — historical
+
+The following records the first implementation review only. Its “blocked/not yet passed” statements were true at that time and are superseded for the current diagnostic source by PL-IMP-004-DIAG-VERIFY below.
 
 - `cargo check --workspace --all-features --offline`: passed on the current Windows host after resolving dependencies.
 - `cargo fmt --all -- --check` and `python tools/check_doc_links.py`: passed.
@@ -36,15 +40,25 @@ The security objective is preserved: discovery and reachability remain untrusted
 
 See the [validation matrix](../engineering/PL-IMP-004-validation-matrix.md) for per-platform status and remaining checks.
 
-## Remaining work and recommendation
+## Remaining work and phase decision
 
-This phase is not fully complete. First restore local/CI schema generation and run all checks. Then exercise two Windows harness processes on a real LAN, Android-to-Windows discovery and probe on API 29+ hardware/emulator, and update the validation matrix. Production platform adapters, interface-change lifecycle and Android Rust-engine integration are still needed before claiming Windows/Android connectivity. PL-IMP-005 pairing remains blocked by PL-SEC-001 and explicit owner approval.
+This phase is not accepted for cross-platform readiness. Still required: Android runtime validation on API 29+ hardware or a suitable emulator; real Windows–Android same-LAN discovery and supported connectivity checks; cross-device fault and network-change evidence; and production platform adapters/Rust integration before any product-level connectivity claim. PL-SEC-001 remains an independent security gate. No PL-IMP-005 work is included in this report.
 
 ## Repository status
 
-Branch and final commit are recorded in the task completion response after publication. No direct push to `main`, merge, force push, release, repository-setting change, authentication or pairing implementation was performed.
+This report does not claim publication. Current branch, HEAD and working-tree state are recorded in the latest task completion/reconciliation report. No direct push to `main`, merge, force push, release, repository-setting change, authentication or pairing implementation was performed.
 
-## PL-IMP-004-VERIFY — verification follow-up (2026-12-04)
+## PL-IMP-004-DIAG-VERIFY — authoritative verification result (2026-12-04)
+
+The earlier diagnostic follow-up below is superseded where it says Rust tests or Android instrumentation compilation were blocked. Current uncommitted diagnostic changes passed `cargo test --workspace --all-features --locked --offline -j 1` (39 tests), Clippy with warnings denied, formatting, documentation links and `git diff --check`, when run outside the restricted sandbox. Inside the sandbox, local loopback tests returned Winsock 10013 and pinned `protoc.exe` returned loader error 623; both were resolved for validation by running outside that boundary, without changing compiler versions or network settings.
+
+The rebuilt Windows harness announced its service. Three consecutive 10-second browse runs each produced one candidate and repeated duplicate resolutions without `Updated` events. A 20-second browse observed service withdrawal and `unavailable` after the host stopped. Android instrumentation compilation passed with Gradle 8.14.3 and daemon Java 21.0.9. No Android device/emulator was attached, so runtime and Windows–Android LAN tests remain open. See the [diagnostic verification evidence](PL-IMP-004-DIAG-investigation-report.md) and [validation matrix](../engineering/PL-IMP-004-validation-matrix.md).
+
+**Diagnostic verification: ACCEPTED. PL-IMP-004 cross-platform release readiness: not accepted.** PL-SEC-001 remains open, and no security or application feature was added.
+
+## PL-IMP-004-VERIFY — historical result, superseded where noted (2026-12-04)
+
+This is the earlier readiness check, before the corrected outside-sandbox Windows run and DIAG-VERIFY. Its test, host identification and Windows failure statements below are historical observations, not the current validation status. The recorded hosted CI results remain tied to their listed commits.
 
 **Recommendation: NOT ACCEPTED for closure.** The evidence below does not satisfy the cross-platform and runtime acceptance criteria.
 
@@ -62,7 +76,13 @@ The local protoc issue is narrowed to this host: the pinned compiler was invoked
 
 PL-SEC-001 findings remain unchanged and open. No pairing, authentication, TLS, trusted session, or application data operation was added.
 
-## PL-IMP-004-DEVICE-VALIDATION — final device evidence (2026-12-04)
+## PL-IMP-004-DIAG — preliminary result, superseded by DIAG-VERIFY (2026-12-04)
+
+The preliminary investigation correctly identified sandbox Winsock 10013 and the unordered-address selection defect, but its Rust 1455 and Gradle memory blocks were later resolved for verification outside the restricted sandbox. Those failures remain historical; see the authoritative DIAG-VERIFY section and the [full evidence report](PL-IMP-004-DIAG-investigation-report.md). No device runtime or cross-device result was obtained. PL-SEC-001 remains open; the unauthenticated-only security boundary is unchanged.
+
+## PL-IMP-004-DEVICE-VALIDATION — historical device attempt; superseded for local Windows findings (2026-12-04)
+
+This earlier device attempt predates the successful current-harness diagnostic runs. Its failed local probe/discovery statements are not current local Windows evidence; its Android-runtime and cross-device “not run” conclusions remain current.
 
 **Recommendation: NOT ACCEPTED.** Required live client, Android runtime and Windows–Android LAN criteria are not demonstrated; one local Windows probe also failed.
 

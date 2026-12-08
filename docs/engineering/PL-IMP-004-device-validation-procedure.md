@@ -1,6 +1,6 @@
 # PL-IMP-004 — Device and LAN Validation Procedure
 
-**Status:** Prepared; not yet completed on physical devices. Record every run in [the validation matrix](PL-IMP-004-validation-matrix.md). This procedure does not imply a pass.
+**Status:** Prepared; no physical Android or cross-device LAN run has been completed. A Windows same-machine harness follow-up and Android instrumentation compilation completed on 2026-12-04; details are in the [validation matrix](PL-IMP-004-validation-matrix.md). This procedure does not imply a device or LAN pass.
 
 ## Scope and prerequisites
 
@@ -8,7 +8,7 @@ This validates unauthenticated DNS-SD discovery and one bounded TCP connectivity
 
 Use a Windows 10 22H2 or Windows 11 client and a physical Android device running API 29+, both on the same permitted Wi-Fi/LAN without guest isolation. Record exact OS/build, Android model/version/API, network type, VPN state and whether multicast is allowed. Keep internet access available and record whether ordinary browsing works before and after.
 
-The current repository can run the Windows `peerlink-dev` harness, but the 2026-12-04 attempt failed local discovery and direct loopback probing (see matrix). Resolve those failures before treating a later run as a pass. The Android Kotlin `LocalDiscoveryAdapter` is not called by the PoC launcher; an instrumentation/debug driver that invokes this adapter and reports callbacks is a prerequisite for Android runtime checks. Do not count APK compilation as runtime validation.
+Run Windows socket/mDNS checks in an ordinary local terminal with local-network access. The Codex restricted command sandbox denies client connects (see matrix); its result must not be treated as a Windows host failure. The rebuilt current harness has now announced its service; three repeated browses each observed one candidate, repeated duplicate resolutions and no endpoint updates, and a separate run observed service removal after host shutdown. This remains same-machine Windows evidence only. The Android instrumentation driver now invokes two `LocalDiscoveryAdapter` instances in one process and compiled successfully on 2026-12-04. Its source is `poc/android-keystore/app/src/androidTest/java/com/peerlink/cryptopoc/LocalDiscoveryAdapterTest.kt`; compilation alone is not device runtime validation.
 
 ## Windows client local checks
 
@@ -34,9 +34,17 @@ Stop the host normally and keep discovery running long enough to record `unavail
 
 ## Android adapter checks
 
-Build the Android PoC using its pinned Gradle wrapper and record the APK/build variant. Install the debug driver on the selected device. During a user-visible discovery window, exercise registration and browsing; record callback outcomes for registration, discovery, resolution, duplicate/update, service loss, permission denial, multicast lock acquisition/release, close, and foreground/background lifecycle. Verify the lock is released and callbacks stop after close. Repeat with permission allowed and denied where the OS provides a relevant runtime permission. Record all permission prompts and the user's choice.
+Build the Android PoC and instrumentation sources using its pinned Gradle wrapper; record the APK/build variant. Instrumentation source compilation passed on 2026-12-04 with Gradle 8.14.3 and daemon Java 21.0.9 via `:app:compileDebugAndroidTestKotlin`. No Android device was connected, so runtime remains unverified. With an API 29+ device or emulator attached, run from `poc/android-keystore`:
 
-The current PoC has no such driver, and Android API 29+ releases differ in permission behavior. Implement a narrowly scoped test driver/instrumentation case before attempting this section. Do not add this test hook to the production product surface without a separate design decision. No device result is claimed until the callbacks and cleanup are observed on device/emulator. Emulator observations are Android runtime evidence only, never Windows–Android LAN evidence.
+```powershell
+.\gradlew.bat :app:connectedDebugAndroidTest
+```
+
+The focused `LocalDiscoveryAdapterTest` starts two distinct services and browsers in one process, waits for both registration and browse callbacks, resolves each peer's service, closes one adapter and checks service loss at the other. It records whether the callback was an initial candidate or an update, both multicast-lock transitions, failure callbacks, stop requests, and any callbacks after close. The two advertised ports are test labels only; the test does not start TCP listeners and proves no TCP reachability. A single-device test does not establish Windows–Android LAN interoperability.
+
+The driver does not yet force registration/resolution failures or simulate foreground/background Activity transitions. Those remain untested. The adapter's `start` and `close` methods require the main looper; its current owner does not integrate Android lifecycle transitions. A callback failure during tests is a failure, not a pass. No device result is claimed until this test has actually run on device/emulator. Emulator observations are Android runtime evidence only, never Windows–Android LAN evidence.
+
+Permission expectations must follow the app's configured `targetSdkVersion` (currently 35), not only the device API. Android 17/API 37 enforces `ACCESS_LOCAL_NETWORK` for apps targeting API 37 or later; legacy targets below 37 retain implicit access for now. Do not request that permission in this API-35 PoC or claim a denial path is covered. Revisit this before increasing target SDK, choosing between a user-selected system service picker and an explicit local-network permission flow. See [Android local-network permission guidance](https://developer.android.com/privacy-and-security/local-network-permission) and the [NsdManager reference](https://developer.android.com/reference/android/net/nsd/NsdManager). Multicast-lock behavior also differs: Android's NsdManager guide says manual lock acquisition is needed through Android 12 and Android 13 before T extension 7; foreground multicast reception is automatically managed starting at that extension. The test verifies the adapter releases any lock it acquired, not that every OS version requires one.
 
 ## Windows–Android same-LAN checks
 
