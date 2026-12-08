@@ -16,6 +16,10 @@ use tokio::sync::mpsc as async_mpsc;
 /// Bounded TCP connectivity tests that never authenticate or trust the remote endpoint.
 pub mod local_network;
 
+/// Transport-independent, bounded file-transfer application core. This module has no production
+/// network adapter and does not establish authentication, trust, or authorization.
+pub mod file_transfer;
+
 /// Rust development-harness DNS-SD discovery adapter for supported desktop targets.
 #[cfg(all(feature = "dev-harness", not(target_os = "android")))]
 pub mod mdns_discovery;
