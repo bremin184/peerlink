@@ -57,6 +57,17 @@ impl TransferId {
         }
         out
     }
+
+    pub(crate) fn parse_hex(value: &str) -> Option<Self> {
+        if value.len() != 32 {
+            return None;
+        }
+        let mut bytes = [0_u8; 16];
+        for (index, byte) in bytes.iter_mut().enumerate() {
+            *byte = u8::from_str_radix(&value[index * 2..index * 2 + 2], 16).ok()?;
+        }
+        Some(Self(bytes))
+    }
 }
 
 /// Observable transfer lifecycle. Terminal states never transition back to active states.
@@ -369,6 +380,142 @@ impl ReceiveStore {
         fs::create_dir_all(&staging).map_err(map_io)?;
         reject_symlink(&staging)?;
         Ok(Self { root, staging })
+    }
+
+    pub(crate) fn staging_path(&self, id: TransferId) -> String {
+        format!(".peerlink-staging/{}.part", id.hex())
+    }
+
+    /// Validates a local manifest and staged prefix for recovery inspection. This does not
+    /// authorize a transfer; callers still need fresh authorization before resuming.
+    pub(crate) fn inspect_checkpoint(
+        &self,
+        id: TransferId,
+    ) -> Result<Option<ReceiveCheckpoint>, TransferError> {
+        let Some(manifest) = self.load_manifest(id)? else {
+            return Ok(None);
+        };
+        if manifest.state == TransferState::Publishing && !self.part_path(id).exists() {
+            return Ok(Some(ReceiveCheckpoint {
+                id,
+                display_name: manifest.display_name,
+                size: manifest.size,
+                expected_sha256: manifest.expected_digest,
+                offset: manifest.offset,
+                prefix_sha256: manifest.prefix_digest,
+                state: TransferState::Publishing,
+            }));
+        }
+        let state = manifest.state;
+        let session = self.resume(manifest)?;
+        let mut checkpoint = session.checkpoint();
+        checkpoint.state = state;
+        checkpoint.expected_sha256 = session.manifest.expected_digest;
+        Ok(Some(checkpoint))
+    }
+
+    /// Removes only this transfer's direct-child staging files.
+    pub(crate) fn remove_staging(&self, id: TransferId) -> Result<(), TransferError> {
+        reject_symlink(&self.staging)?;
+        for path in [
+            self.part_path(id),
+            self.manifest_path(id, 0),
+            self.manifest_path(id, 1),
+        ] {
+            match fs::remove_file(path) {
+                Ok(()) => {}
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(map_io(error)),
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn staging_ids(&self) -> Result<Vec<TransferId>, TransferError> {
+        reject_symlink(&self.staging)?;
+        let mut ids = Vec::new();
+        for entry in fs::read_dir(&self.staging).map_err(map_io)? {
+            let entry = entry.map_err(map_io)?;
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else { continue };
+            let id_text = name
+                .strip_suffix(".part")
+                .or_else(|| name.strip_suffix(".0.manifest"))
+                .or_else(|| name.strip_suffix(".1.manifest"))
+                .or_else(|| name.strip_suffix(".0.tmp"))
+                .or_else(|| name.strip_suffix(".1.tmp"));
+            let Some(id_text) = id_text else { continue };
+            if let Some(id) = Self::parse_stage_id(id_text) {
+                ids.push(id);
+            }
+        }
+        ids.sort_by_key(|id| id.hex());
+        ids.dedup();
+        Ok(ids)
+    }
+
+    pub(crate) fn staging_modified(
+        &self,
+        id: TransferId,
+    ) -> Result<Option<SystemTime>, TransferError> {
+        let mut newest: Option<SystemTime> = None;
+        for path in [
+            self.part_path(id),
+            self.manifest_path(id, 0),
+            self.manifest_path(id, 1),
+        ] {
+            match fs::symlink_metadata(path) {
+                Ok(metadata) => {
+                    let modified = metadata.modified().map_err(map_io)?;
+                    newest = Some(newest.map_or(modified, |current| current.max(modified)));
+                }
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(map_io(error)),
+            }
+        }
+        Ok(newest)
+    }
+
+    fn parse_stage_id(value: &str) -> Option<TransferId> {
+        TransferId::parse_hex(value)
+    }
+
+    pub(crate) fn verify_destination(
+        &self,
+        name: &str,
+        size: u64,
+        digest: [u8; 32],
+    ) -> Result<bool, TransferError> {
+        validate_display_name(name)?;
+        let path = self.root.join(name);
+        match fs::symlink_metadata(&path) {
+            Ok(metadata) if metadata.is_file() => {
+                let (actual_size, actual_digest) = hash_file(&path)?;
+                Ok(actual_size == size && actual_digest == digest)
+            }
+            Ok(_) => Ok(false),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(map_io(error)),
+        }
+    }
+
+    pub(crate) fn destination_exists(&self, name: &str) -> Result<bool, TransferError> {
+        validate_display_name(name)?;
+        match fs::symlink_metadata(self.root.join(name)) {
+            Ok(_) => Ok(true),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(map_io(error)),
+        }
+    }
+
+    pub(crate) fn accept_managed_chunk(
+        &self,
+        session: &mut ReceiveSession,
+        offset: u64,
+        data: &[u8],
+        digest: [u8; 32],
+    ) -> Result<(), TransferError> {
+        self.accept_chunk(session, offset, data, digest)
     }
 
     /// Creates a new transfer or safely resumes the same transfer ID from verified disk state.
@@ -809,41 +956,41 @@ fn receive_after_offer<T: ChunkTransport>(
     }
     offer.validate()?;
     authorizer.authorize(offer, TransferOperation::Receive)?;
-    if let Some(mut manifest) = store.load_manifest(offer.id)? {
-        if manifest.state == TransferState::Publishing {
-            if manifest.size != offer.size
-                || manifest.expected_digest != offer.sha256
-                || manifest.display_name != offer.display_name
-            {
-                return Err(TransferError::ManifestMismatch);
-            }
-            authorizer.authorize(offer, TransferOperation::Publish)?;
-            let target = store.root.join(&manifest.display_name);
-            match fs::symlink_metadata(&target) {
-                Ok(metadata) if metadata.is_file() => {
-                    let (size, digest) = hash_file(&target)?;
-                    if size != manifest.size || digest != manifest.expected_digest {
-                        return Err(TransferError::DestinationExists);
-                    }
-                    let _ = fs::remove_file(store.part_path(offer.id));
-                    store.remove_manifests(offer.id)?;
-                    transport.send(TransferPacket::Complete { id: offer.id })?;
-                    let mut progress = TransferProgress::new(offer.id, offer.size);
-                    progress.state = TransferState::Completed;
-                    progress.transferred = offer.size;
-                    return Ok(progress);
+    if let Some(mut manifest) = store.load_manifest(offer.id)?
+        && manifest.state == TransferState::Publishing
+    {
+        if manifest.size != offer.size
+            || manifest.expected_digest != offer.sha256
+            || manifest.display_name != offer.display_name
+        {
+            return Err(TransferError::ManifestMismatch);
+        }
+        authorizer.authorize(offer, TransferOperation::Publish)?;
+        let target = store.root.join(&manifest.display_name);
+        match fs::symlink_metadata(&target) {
+            Ok(metadata) if metadata.is_file() => {
+                let (size, digest) = hash_file(&target)?;
+                if size != manifest.size || digest != manifest.expected_digest {
+                    return Err(TransferError::DestinationExists);
                 }
-                Ok(_) => return Err(TransferError::DestinationExists),
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                    manifest.state = TransferState::Transferring;
-                    manifest.generation = manifest
-                        .generation
-                        .checked_add(1)
-                        .ok_or(TransferError::ManifestCorrupt)?;
-                    store.save_manifest(&manifest)?;
-                }
-                Err(error) => return Err(map_io(error)),
+                let _ = fs::remove_file(store.part_path(offer.id));
+                store.remove_manifests(offer.id)?;
+                transport.send(TransferPacket::Complete { id: offer.id })?;
+                let mut progress = TransferProgress::new(offer.id, offer.size);
+                progress.state = TransferState::Completed;
+                progress.transferred = offer.size;
+                return Ok(progress);
             }
+            Ok(_) => return Err(TransferError::DestinationExists),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                manifest.state = TransferState::Transferring;
+                manifest.generation = manifest
+                    .generation
+                    .checked_add(1)
+                    .ok_or(TransferError::ManifestCorrupt)?;
+                store.save_manifest(&manifest)?;
+            }
+            Err(error) => return Err(map_io(error)),
         }
     }
     let mut session = store.begin(offer, authorizer)?;

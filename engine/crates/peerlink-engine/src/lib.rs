@@ -20,6 +20,9 @@ pub mod local_network;
 /// network adapter and does not establish authentication, trust, or authorization.
 pub mod file_transfer;
 
+/// Durable task history, recovery coordination, and retention for file transfers.
+pub mod transfer_management;
+
 /// Rust development-harness DNS-SD discovery adapter for supported desktop targets.
 #[cfg(all(feature = "dev-harness", not(target_os = "android")))]
 pub mod mdns_discovery;
