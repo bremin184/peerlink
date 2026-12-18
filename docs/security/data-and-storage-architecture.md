@@ -23,6 +23,8 @@ Use foreign keys and transactions for trust+grant changes, transfer state+checkp
 
 SQLite is proposed for local metadata, not secrets or file bytes. Repositories expose transactions and domain-shaped operations; SQL types do not escape storage crate. Migrations are numbered, checksummed, transactional where possible and tested from every released schema. On corruption, preserve a recoverable backup/quarantine and report loss; never silently reset trust state in a way that increases access. DB access is app-private and least privilege.
 
+**Implementation status (PL-IMP-007 + PL-IMP-008):** The Rust `peerlink-engine::transfer_management` service implements only the transfer-specific subset of this logical schema using bundled SQLite, a checksummed transactional schema migration, task/checkpoint transactions, recovery, history, and transfer retention. `PeerLinkEngine::start` now requires the host-selected app-private database path and receive-staging root, owns the manager, and supervises cleanup. The engine does not implement identity, trust, grants or the other repositories listed here; its general `persistent_store` capability remains unavailable. A completed destination with temporarily locked leftover staging remains Completed with a safe cleanup error/checkpoint; cleanup is retried by the engine supervisor. See [PL-IMP-007](../implementation/PL-IMP-007-durable-transfer-management.md) and [PL-IMP-008](../implementation/PL-IMP-008-engine-transfer-lifecycle-integration.md).
+
 ### Logical record ownership (schema proposal)
 
 The storage owner defines concrete SQL types only after validating the domain model. Initial logical records are:

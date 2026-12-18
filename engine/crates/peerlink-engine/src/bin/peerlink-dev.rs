@@ -7,8 +7,9 @@ use peerlink_engine::local_network::{
 };
 #[cfg(not(target_os = "android"))]
 use peerlink_engine::mdns_discovery::{Advertisement, AdvertisementEvent, Browser, CandidateEvent};
-use peerlink_engine::{EngineConfig, EngineEvent, PeerLinkEngine};
+use peerlink_engine::{EngineConfig, EngineEvent, EngineStorageConfig, PeerLinkEngine};
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::{Duration, SystemTime};
 
@@ -39,10 +40,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             let capacity = args
                 .next()
                 .map_or(Ok(64_usize), |value| value.parse::<usize>())?;
-            let config = EngineConfig {
-                command_queue_capacity: capacity,
-                ..EngineConfig::default()
-            };
+            let mut config = engine_config()?;
+            config.command_queue_capacity = capacity;
             config.validate()?;
             println!("configuration valid: {config:#?}");
             Ok(())
@@ -62,9 +61,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn inspect() -> Result<(), Box<dyn std::error::Error>> {
-    let mut engine = PeerLinkEngine::start(EngineConfig::default())?;
+    let config = engine_config()?;
+    let mut engine = PeerLinkEngine::start(config.clone())?;
     let events = engine.subscribe(8)?;
-    println!("configuration: {:#?}", EngineConfig::default());
+    println!("configuration: {config:#?}");
     println!("initial engine snapshot: {:#?}", events.initial_snapshot());
     println!("current engine snapshot: {:#?}", engine.snapshot()?);
     println!("security boundary: discovery and authenticated transport are unavailable");
@@ -75,7 +75,7 @@ fn inspect() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn watch(wait: Duration) -> Result<(), Box<dyn std::error::Error>> {
-    let mut engine = PeerLinkEngine::start(EngineConfig::default())?;
+    let mut engine = PeerLinkEngine::start(engine_config()?)?;
     let events = engine.subscribe(16)?;
     println!("watching engine for {wait:?}; no network workers are active in this phase");
     println!("snapshot: {:#?}", events.initial_snapshot());
@@ -89,6 +89,32 @@ fn watch(wait: Duration) -> Result<(), Box<dyn std::error::Error>> {
     engine.shutdown()?;
     print_pending_events(&events);
     Ok(())
+}
+
+/// Development-harness host adapter; product hosts must provide their own app-private paths.
+fn engine_config() -> Result<EngineConfig, Box<dyn std::error::Error>> {
+    let app_data = if cfg!(windows) {
+        std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
+    } else if cfg!(target_os = "macos") {
+        std::env::var_os("HOME").map(|home| PathBuf::from(home).join("Library/Application Support"))
+    } else {
+        std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .or_else(|| {
+                std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share"))
+            })
+    }
+    .ok_or("platform app-private data directory is unavailable")?
+    .join("PeerLink");
+    std::fs::create_dir_all(app_data.join("metadata"))?;
+    let storage = EngineStorageConfig::new(
+        app_data.join("metadata/transfers.sqlite"),
+        app_data.join("transfer-staging"),
+    );
+    Ok(EngineConfig {
+        storage: Some(storage),
+        ..EngineConfig::default()
+    })
 }
 
 fn domain_demo() -> Result<(), Box<dyn std::error::Error>> {
