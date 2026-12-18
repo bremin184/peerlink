@@ -1,6 +1,6 @@
 # Repository and Git governance
 
-**Source:** PL-GOV-001 v1.0 (proposed governance baseline), PL-PD-001 and PL-DOC-002. **Status:** recommended policy, pending owner approval. A local Git repository is initialized on `docs/readiness-remediation`, but it has no commit; remote origin is configured and currently advertises no refs in available read-only checks. GitHub settings/protection are not verified.
+**Source:** PL-GOV-001 v1.0 (proposed governance baseline), PL-PD-001 and PL-DOC-002. **Status:** recommended policy; GitHub settings and branch protection remain unverified. The active remote is `https://github.com/bremin184/peerlink.git`; the active working branch is `feat/pl-imp-004-local-discovery-transport`. See [Project handoff](../implementation/PROJECT-HANDOVER.md) for the current commit, remote synchronization and milestone status.
 
 ## Ownership, visibility and scope
 
@@ -24,6 +24,10 @@ The owner decides licensing. Until then keep the project private, add no license
 Branch lifespan is one task; rebase/merge from `main` only as needed and never rewrite shared remote history. Delete local task branches after integration only if their work is preserved. Remote deletion is owner-controlled.
 
 Use Conventional Commits (`type(scope): imperative summary`) for focused local commits, e.g. `docs(governance): define agent handoff`. Allowed types include docs, feat, fix, refactor, test, build, ci and chore. Reference requirement/task ID in PR or body where practical. A commit contains one coherent change; do not include unrelated user modifications.
+
+## Milestone synchronization
+
+After each completed and validated milestone, promptly separate its changes, inspect the staged diff, create a focused commit and push it to the existing authorized feature branch. Do not accumulate several completed milestones in one large uncommitted worktree. Before starting a new milestone, inspect `git status --short --branch`, fetch the remote and verify that the working branch is synchronized with its remote tracking branch. After validation, never push incomplete, failing, mixed, unrelated or unreviewed changes. After pushing, verify that local `HEAD` and the remote tracking branch point to the same commit. If a push is rejected because the remote advanced, fetch and reconcile only by a normal fast-forward or carefully reviewed integration; never force-push or rewrite published history. Keep the worktree clean between completed milestones whenever practical. If a milestone cannot safely be pushed, record why and report the divergence risk before beginning another milestone.
 
 ## Pull requests and stable branch
 
