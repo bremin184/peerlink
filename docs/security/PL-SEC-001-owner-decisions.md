@@ -1,7 +1,8 @@
 # PL-SEC-001 — Current Owner Decision Register
 
-**Record date:** 2026-12-08  
-**Authority:** Project owner, explicit authorization in the PL-SEC-002 project conversation and pasted owner-approved profile.  
+**Record date:** 2026-12-08
+
+**Authority:** Project owner, explicit authorization in the PL-SEC-002 project conversation and pasted owner-approved profile.
 **Status:** OD-001–OD-010 **APPROVED BY PROJECT OWNER**. Policy decisions are approved; implementation remains **NOT IMPLEMENTED** unless independently evidenced. This working register does not alter the historical register in the review branch.
 
 | ID | Approved position | Rationale and consequence | Implementation |
